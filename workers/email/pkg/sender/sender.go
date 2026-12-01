@@ -82,7 +82,8 @@ func (s *Sender) ProcessMessage(ctx context.Context, job workertypes.IncomingEma
 		isPermanentUserError := errors.Is(err, workertypes.ErrUnrecoverableUserFailureEmailSending)
 		isPermanent := errors.Is(err, workertypes.ErrUnrecoverableSystemFailureEmailSending) ||
 			isPermanentUserError
-		slog.ErrorContext(ctx, "failed to send email", "recipient", job.RecipientEmail, "error", err)
+		slog.ErrorContext(ctx, "failed to send email",
+			"channel_id", job.ChannelID, "subscription_id", job.SubscriptionID, "error", err)
 		// Record failure in DB
 		if dbErr := s.stateManager.RecordFailure(ctx, job.ChannelID, err, s.now(),
 			isPermanentUserError, job.EmailEventID); dbErr != nil {

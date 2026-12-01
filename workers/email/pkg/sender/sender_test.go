@@ -15,8 +15,11 @@
 package sender
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -274,6 +277,11 @@ func TestProcessMessage_SendError(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			var logBuf bytes.Buffer
+			prevLogger := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, nil)))
+			t.Cleanup(func() { slog.SetDefault(prevLogger) })
+
 			sender := &mockEmailSender{sendErr: tc.sendErr, sentCalls: nil}
 			stateManager := new(mockChannelStateManager)
 			renderer := new(mockTemplateRenderer)
@@ -287,6 +295,7 @@ func TestProcessMessage_SendError(t *testing.T) {
 			if !errors.Is(err, tc.sendErr) {
 				t.Errorf("Expected send error %v, got %v", tc.sendErr, err)
 			}
+			assertSendErrorLogHasNoPII(t, logBuf.String())
 			// Should record failure in DB as well
 			if len(stateManager.failureCalls) != 1 {
 				t.Fatal("Expected failure recording")
@@ -311,5 +320,14 @@ func TestProcessMessage_SendError(t *testing.T) {
 			}
 		})
 	}
+}
 
+func assertSendErrorLogHasNoPII(t *testing.T, logged string) {
+	t.Helper()
+	if strings.Contains(logged, testRecipientEmail) {
+		t.Errorf("error log must not contain recipient email, got: %s", logged)
+	}
+	if !strings.Contains(logged, testChannelID) || !strings.Contains(logged, testSubscriptionID) {
+		t.Errorf("error log missing channel/subscription IDs, got: %s", logged)
+	}
 }
