@@ -21,7 +21,7 @@
     "openapi-typescript": "7.13.0",
     "prettier": "3.9.10",
     "quicktype": "26.0.0",
-    "stylelint": "^17.16.0",
+    "stylelint": "^18.0.0",
     "stylelint-config-standard": "^41.0.0"
   },
   "overrides": {
