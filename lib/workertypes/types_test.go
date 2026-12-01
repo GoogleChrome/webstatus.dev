@@ -15,8 +15,11 @@
 package workertypes
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -977,5 +980,26 @@ func TestMatchesTrigger_BaselinePromotionsAndDemotions(t *testing.T) {
 				t.Errorf("MatchesTrigger() = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestEmailDeliveryJob_LogValueRedactsEmail(t *testing.T) {
+	const secretEmail = "sensitive-user@example.com"
+	//nolint:exhaustruct // Only fields relevant to logging are needed.
+	job := IncomingEmailDeliveryJob{
+		EmailEventID: "evt-1",
+		EmailDeliveryJob: EmailDeliveryJob{
+			SubscriptionID: "sub-1", ChannelID: "chan-1", RecipientEmail: secretEmail,
+		},
+	}
+	var buf bytes.Buffer
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("delivering", "job", job)
+
+	out := buf.String()
+	if strings.Contains(out, secretEmail) {
+		t.Errorf("log output leaked recipient email: %s", out)
+	}
+	if !strings.Contains(out, "[REDACTED]") || !strings.Contains(out, "evt-1") {
+		t.Errorf("log output missing redaction or email_event_id: %s", out)
 	}
 }
