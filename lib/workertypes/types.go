@@ -1016,6 +1016,13 @@ type EmailSubscriber struct {
 	ChannelID      string
 }
 
+func (s EmailSubscriber) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("subscription_id", s.SubscriptionID), slog.String("user_id", s.UserID),
+		slog.String("channel_id", s.ChannelID), slog.String("email_address", "[REDACTED]"),
+	)
+}
+
 // WebhookSubscriber represents a subscriber using a Webhook channel.
 type WebhookSubscriber struct {
 	SubscriptionID string

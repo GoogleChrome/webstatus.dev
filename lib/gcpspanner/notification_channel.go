@@ -40,6 +40,15 @@ type EmailConfig struct {
 	VerificationToken *string `json:"verification_token,omitempty"`
 }
 
+// LogValue redacts Address and VerificationToken from structured logs.
+func (c EmailConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("address", "[REDACTED]"),
+		slog.Bool("is_verified", c.IsVerified),
+		slog.String("verification_token", "[REDACTED]"),
+	)
+}
+
 // WebhookConfig represents the JSON structure for a webhook notification channel.
 type WebhookConfig struct {
 	URL string `json:"url"`

@@ -15,8 +15,11 @@
 package spanneradapters
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -276,6 +279,13 @@ func TestFindSubscribers(t *testing.T) {
 				t.Errorf("findAllCalledWith mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+	tok := "secret-tok"
+	cfg := gcpspanner.EmailConfig{Address: "a@b.c", IsVerified: true, VerificationToken: &tok}
+	var logBuf bytes.Buffer
+	slog.New(slog.NewTextHandler(&logBuf, nil)).Info("cfg", "c", cfg)
+	if strings.Contains(logBuf.String(), "a@b.c") || strings.Contains(logBuf.String(), tok) {
+		t.Errorf("EmailConfig log leaked PII/token: %s", logBuf.String())
 	}
 }
 

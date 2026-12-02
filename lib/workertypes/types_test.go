@@ -992,8 +992,10 @@ func TestEmailDeliveryJob_LogValueRedactsEmail(t *testing.T) {
 			SubscriptionID: "sub-1", ChannelID: "chan-1", RecipientEmail: secretEmail,
 		},
 	}
+	//nolint:exhaustruct // Only fields relevant to logging are needed.
+	sub := EmailSubscriber{SubscriptionID: "sub-1", ChannelID: "chan-1", EmailAddress: secretEmail}
 	var buf bytes.Buffer
-	slog.New(slog.NewTextHandler(&buf, nil)).Info("delivering", "job", job)
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("delivering", "job", job, "sub", sub)
 
 	out := buf.String()
 	if strings.Contains(out, secretEmail) {
