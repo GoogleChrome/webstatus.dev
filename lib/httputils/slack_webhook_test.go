@@ -46,10 +46,16 @@ func TestValidateSlackWebhookURL(t *testing.T) {
 			url:           "https://hooks.slack.com/foo/bar",
 			expectedError: ErrInvalidSlackWebhookURL,
 		},
+		//nolint:gosec // WONTFIX: testing userinfo rejection, not real credentials
+		{
+			name:          "Invalid Userinfo",
+			url:           "https://user:pass@hooks.slack.com/services/T00000000/B00000000/XXXX",
+			expectedError: ErrInvalidSlackWebhookURL,
+		},
 		{
 			name:          "Invalid URL format",
 			url:           "://foo-bar",
-			expectedError: nil,
+			expectedError: ErrInvalidSlackWebhookURL,
 		},
 	}
 
