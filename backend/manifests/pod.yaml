@@ -94,6 +94,7 @@ spec:
           if [ ! -f /etc/secrets/github-app/private-key.pem ]; then
             openssl genpkey -algorithm RSA -out /etc/secrets/github-app/private-key.pem -pkeyopt rsa_keygen_bits:2048
           fi
+          chmod 644 /etc/secrets/github-app/private-key.pem
       volumeMounts:
         - name: github-app-secret-volume
           mountPath: /etc/secrets/github-app

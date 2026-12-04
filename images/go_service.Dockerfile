@@ -44,16 +44,12 @@ ARG SKAFFOLD_GO_GCFLAGS
 ARG MAIN_BINARY=server
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    go build -gcflags="${SKAFFOLD_GO_GCFLAGS}" -o program ./${service_dir}/cmd/${MAIN_BINARY}
+    CGO_ENABLED=0 go build -tags=netgo,osusergo -gcflags="${SKAFFOLD_GO_GCFLAGS}" -o program ./${service_dir}/cmd/${MAIN_BINARY}
 
-FROM alpine:3.24
-
-# Upgrade base OS packages to apply security patches published after the
-# alpine:3.24 point release (remediates CVE-2026-4738 in zlib).
-RUN apk upgrade --no-cache
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 # Copy only the binary from the previous image
-COPY --from=builder /work/program .
+COPY --from=builder /work/program /program
 
 # Assuming that service has a binary called server, make that the command to run when the image starts.
-CMD ["./program"]
+CMD ["/program"]
