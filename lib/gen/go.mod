@@ -1,10 +1,10 @@
 module github.com/GoogleChrome/webstatus.dev/lib/gen
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/antlr4-go/antlr/v4 v4.13.1
-	github.com/oapi-codegen/runtime v1.8.0
+	github.com/oapi-codegen/runtime v1.9.0
 )
 
 require (
