@@ -28,6 +28,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -45,6 +46,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -62,6 +64,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -79,6 +82,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -97,6 +101,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -115,6 +120,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -132,6 +138,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -149,6 +156,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -166,6 +174,43 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
+    groups:
+      go_modules:
+        patterns:
+          - '*'
+
+  - package-ecosystem: 'gomod'
+    directory: '/workers/github_issue_delivery'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '04:00'
+      timezone: 'America/Los_Angeles'
+    cooldown:
+      default-days: 21
+      semver-patch-days: 3
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
+    groups:
+      go_modules:
+        patterns:
+          - '*'
+
+  - package-ecosystem: 'gomod'
+    directory: '/workers/vcs_scanner'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '04:00'
+      timezone: 'America/Los_Angeles'
+    cooldown:
+      default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -184,6 +229,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -201,6 +247,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -218,6 +265,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -235,6 +283,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -252,6 +301,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -269,6 +319,7 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -286,6 +337,25 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      semver-patch-days: 3
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
+    groups:
+      go_modules:
+        patterns:
+          - '*'
+
+  - package-ecosystem: 'gomod'
+    directory: '/workflows/steps/services/vcs_sync'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '05:00'
+      timezone: 'America/Los_Angeles'
+    cooldown:
+      default-days: 21
+      semver-patch-days: 3
     open-pull-requests-limit: 2
     ignore:
       - dependency-name: 'github.com/GoogleChrome/webstatus.dev/*'
@@ -397,6 +467,13 @@ updates:
       timezone: 'America/Los_Angeles'
     cooldown:
       default-days: 21
+      # Exempt production compiler/runtime base images from the 21-day cooldown
+      # so security fixes (Go stdlib, Distroless, Nginx) open PRs promptly.
+      exclude:
+        - 'golang'
+        - 'gcr.io/distroless/*'
+        - 'distroless/*'
+        - 'nginx'
     ignore:
       - dependency-name: 'node'
         versions:
