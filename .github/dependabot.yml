@@ -447,10 +447,7 @@ updates:
       time: '06:00'
       timezone: 'America/Los_Angeles'
     cooldown:
-      # Dependabot Security Updates do not cover Dockerfiles, so use a shorter
-      # soak window for official vendor/Google base images (golang, distroless,
-      # node, nginx) while keeping a 3-day buffer against bad upstream pushes.
-      default-days: 3
+      default-days: 21
     ignore:
       - dependency-name: 'node'
         versions:
