@@ -23,6 +23,12 @@ spec:
     - name: backend
       image: backend
       imagePullPolicy: Never # Need this for pushing directly into minikube
+      # Match gcr.io/distroless/static-debian13:nonroot fixed UID/GID so local
+      # initContainer ownership stays coupled explicitly inside this manifest.
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
       ports:
         - containerPort: 8080
           name: http-backend
@@ -93,6 +99,9 @@ spec:
           mkdir -p /etc/secrets/github-app
           if [ ! -f /etc/secrets/github-app/private-key.pem ]; then
             openssl genpkey -algorithm RSA -out /etc/secrets/github-app/private-key.pem -pkeyopt rsa_keygen_bits:2048
+            # Restrict generated dev key to Distroless nonroot UID/GID (65532).
+            chown 65532:65532 /etc/secrets/github-app/private-key.pem
+            chmod 400 /etc/secrets/github-app/private-key.pem
           fi
       volumeMounts:
         - name: github-app-secret-volume
