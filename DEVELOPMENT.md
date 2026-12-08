@@ -9,7 +9,8 @@
 5. Populate Users Locally
 6. Generating Code
 7. Test Code
-8. Clean Up
+8. Building and Scanning Individual Container Images
+9. Clean Up
 
 ## Requirements
 
@@ -224,6 +225,40 @@ TODO
 ## Test Code
 
 To learn more about testing and linting the code, refer to the testing [document](./docs/testing.md).
+
+## Building and Scanning Individual Container Images
+
+To build a single production-like container image locally (without running Skaffold or Minikube) and inspect or smoke-test it:
+
+```sh
+# Tab-completable per-service targets (e.g. `make build-image-<TAB>`):
+make build-image-backend
+make build-image-workers/vcs_scanner
+make build-image-frontend
+
+# Or pass SERVICE= explicitly (see `make list-services`):
+make build-image SERVICE=backend
+
+# Run the built image locally
+docker run --rm webstatus-local/backend:dev
+```
+
+To validate a reported container vulnerability before and after a fix using Google's `osv-scanner` (`ghcr.io/google/osv-scanner:v2` with `--pull=always` and live `api.osv.dev` lookups):
+
+```sh
+# 1. Scan an already-deployed image (RED check; configure Docker auth once for private GCP repos)
+gcloud auth configure-docker us-central1-docker.pkg.dev
+make scan-image IMAGE=us-central1-docker.pkg.dev/<project>/<repo>/backend@sha256:<digest>
+
+# 2. Build and scan your local branch image (GREEN check; tab-completable via `make scan-service-<TAB>`)
+make scan-service-backend
+make scan-service-frontend
+make scan-service-otel
+```
+
+Pass extra scanner flags with `OSV_SCANNER_ARGS` (for example, `make scan-service-backend OSV_SCANNER_ARGS="--format json"`).
+
+If you invoke `./util/image_scan.sh` directly, you can also enable shell tab-completion for it with `eval "$(./util/image_scan.sh completion bash)"` (or `zsh`).
 
 ## Clean Up
 
