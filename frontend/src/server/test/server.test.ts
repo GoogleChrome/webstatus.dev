@@ -29,6 +29,11 @@ import {gunzipSync} from 'node:zlib';
 
 import {APP_ROUTES} from '../../common/routes.js';
 import {
+  HTML_CACHE_CONTROL,
+  NOT_FOUND_CACHE_CONTROL,
+  STATIC_ASSET_CACHE_CONTROL,
+} from '../assets.js';
+import {
   ENV_VARS,
   HEADERS_TIMEOUT_MS,
   KEEP_ALIVE_TIMEOUT_MS,
@@ -148,6 +153,8 @@ describe('frontend HTTP server', () => {
       assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
       assert.equal(res.headers['content-encoding'], 'gzip');
       assert.equal(res.headers['vary'], 'Accept-Encoding');
+      assert.equal(res.headers['cache-control'], HTML_CACHE_CONTROL);
+      assert.match(res.headers['etag'] ?? '', /^W\/"[A-Za-z0-9_-]+"$/);
       assertSecurityHeaders(res.headers);
 
       const html = gunzipSync(res.body).toString('utf8');
@@ -191,6 +198,8 @@ describe('frontend HTTP server', () => {
       assert.equal(res.headers['content-type'], tc.contentType);
       assert.equal(res.headers['content-encoding'], 'gzip');
       assert.equal(res.headers['vary'], 'Accept-Encoding');
+      assert.equal(res.headers['cache-control'], STATIC_ASSET_CACHE_CONTROL);
+      assert.match(res.headers['etag'] ?? '', /^W\/"[A-Za-z0-9_-]+"$/);
       assertSecurityHeaders(res.headers);
 
       const decoded = gunzipSync(res.body);
@@ -198,6 +207,33 @@ describe('frontend HTTP server', () => {
         assert.ok(decoded.toString('utf8').includes(tc.expectedText));
       }
     }
+  });
+
+  it('returns 304 Not Modified when If-None-Match matches a 200 asset ETag', async () => {
+    const initial = await sendRequest(port, '/public/js/index.js', {
+      headers: {'Accept-Encoding': 'gzip'},
+    });
+    const etag = initial.headers['etag'];
+    assert.ok(etag, 'Expected ETag header on static asset');
+
+    const strongVariant = etag.replace(/^W\//, '');
+    for (const ifNoneMatch of [etag, `"other", ${strongVariant}`, '*']) {
+      const cached = await sendRequest(port, '/public/js/index.js', {
+        headers: {'If-None-Match': ifNoneMatch, 'Accept-Encoding': 'gzip'},
+      });
+      assert.equal(cached.statusCode, 304);
+      assert.equal(cached.body.length, 0);
+      assert.equal(cached.headers['etag'], etag);
+      assert.equal(cached.headers['cache-control'], STATIC_ASSET_CACHE_CONTROL);
+      assert.equal(cached.headers['vary'], 'Accept-Encoding');
+      assertSecurityHeaders(cached.headers);
+    }
+
+    const mismatch = await sendRequest(port, '/public/js/index.js', {
+      headers: {'If-None-Match': 'W/"stale-etag"'},
+    });
+    assert.equal(mismatch.statusCode, 200);
+    assert.ok(mismatch.body.length > 0);
   });
 
   it('respects Accept-Encoding: gzip;q=0 by sending uncompressed body', async () => {
@@ -221,10 +257,12 @@ describe('frontend HTTP server', () => {
 
     for (const badPath of badPaths) {
       const res = await sendRequest(port, badPath, {
-        headers: {'Accept-Encoding': 'identity'},
+        headers: {'Accept-Encoding': 'identity', 'If-None-Match': '*'},
       });
       assert.equal(res.statusCode, 404, `Expected 404 for ${badPath}`);
       assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
+      assert.equal(res.headers['cache-control'], NOT_FOUND_CACHE_CONTROL);
+      assert.equal(res.headers['etag'], undefined);
       assertSecurityHeaders(res.headers);
       assert.match(res.body.toString('utf8'), /<webstatus-app settings=/);
     }

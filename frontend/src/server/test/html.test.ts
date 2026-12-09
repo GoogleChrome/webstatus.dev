@@ -79,7 +79,7 @@ describe('renderAppHtml', () => {
       html,
       /https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=G-TEST1234/,
     );
-    assert.match(html, /gtag\('config', "G-TEST1234"\);/);
+    assert.match(html, /gtag\('config', 'G-TEST1234'\);/);
 
     const settingsMatch = html.match(
       /<webstatus-app settings='([^']+)'><\/webstatus-app>/,
@@ -97,9 +97,8 @@ describe('renderAppHtml', () => {
     assert.doesNotMatch(html, /gtag\(/);
   });
 
-  it('escapes HTML special characters in settings and GA ID safely', () => {
+  it('escapes HTML special characters in settings attributes safely', () => {
     const config = makeConfig({
-      googleAnalyticsId: 'G-1</script><script>alert(1)</script>',
       appSettings: {
         apiUrl: 'https://api.example.com/?a=1&b="2"',
         firebase: {
@@ -116,7 +115,6 @@ describe('renderAppHtml', () => {
     });
 
     const html = renderAppHtml(config);
-    assert.doesNotMatch(html, /alert\(1\)<\/script>/);
     assert.equal(
       escapeHtmlAttr('a&b<c>d"e\'f'),
       'a&amp;b&lt;c&gt;d&quot;e&#39;f',

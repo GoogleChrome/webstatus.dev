@@ -62,6 +62,8 @@ export type ParsedEnvVarSpec<T> =
   RequiredParsedEnvVar<T> | OptionalParsedEnvVar<T>;
 export type EnvVarSpec = StringEnvVarSpec | ParsedEnvVarSpec<number>;
 
+const GA_MEASUREMENT_ID_PATTERN = /^G-[A-Z0-9]+$/;
+
 function parsePort(rawPort: string, envName: string): number {
   if (!/^\d+$/.test(rawPort)) {
     throw new Error(`Invalid ${envName} value: "${rawPort}"`);
@@ -88,6 +90,15 @@ function validateHttpUrl(rawUrl: string, envName: string): string {
   return rawUrl;
 }
 
+function validateGoogleAnalyticsId(rawId: string, envName: string): string {
+  if (!GA_MEASUREMENT_ID_PATTERN.test(rawId)) {
+    throw new Error(
+      `Invalid ${envName} value: "${rawId}" (expected GA4 measurement ID matching G-XXXXXXXXXX)`,
+    );
+  }
+  return rawId;
+}
+
 export const ENV_VARS = {
   PORT: {
     name: 'PORT',
@@ -109,6 +120,7 @@ export const ENV_VARS = {
     name: 'GOOGLE_ANALYTICS_ID',
     required: false,
     defaultValue: '',
+    parse: validateGoogleAnalyticsId,
   },
   FIREBASE_APP_API_KEY: {
     name: 'FIREBASE_APP_API_KEY',

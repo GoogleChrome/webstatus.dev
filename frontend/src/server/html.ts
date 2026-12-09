@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+// Boot-time-only HTML shell renderer consuming validated server configuration.
+// Do NOT interpolate per-request user input into raw template strings here;
+// future dynamic/SSR rendering should use a context-aware template engine
+// (such as @lit-labs/ssr).
+
 import {type ServerConfig} from './config.js';
 
 const HTML_ESCAPE_MAP: Readonly<Record<string, string>> = {
@@ -28,23 +33,15 @@ export function escapeHtmlAttr(value: string): string {
   return value.replace(/[&<>"']/g, ch => HTML_ESCAPE_MAP[ch] ?? ch);
 }
 
-function escapeInlineScriptString(value: string): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/&/g, '\\u0026');
-}
-
+// googleAnalyticsId is validated at startup against /^G-[A-Z0-9]+$/ in config.ts.
 function renderGoogleAnalytics(googleAnalyticsId: string): string {
   if (googleAnalyticsId === '') {
     return '';
   }
-  const encodedId = encodeURIComponent(googleAnalyticsId);
-  const jsId = escapeInlineScriptString(googleAnalyticsId);
   return `    <!-- Google tag (gtag.js) -->
     <script
       async
-      src="https://www.googletagmanager.com/gtag/js?id=${encodedId}"
+      src="https://www.googletagmanager.com/gtag/js?id=${googleAnalyticsId}"
     ></script>
     <script>
       window.dataLayer = window.dataLayer || [];
@@ -53,7 +50,7 @@ function renderGoogleAnalytics(googleAnalyticsId: string): string {
       }
       gtag('js', new Date());
 
-      gtag('config', ${jsId});
+      gtag('config', '${googleAnalyticsId}');
     </script>
 `;
 }

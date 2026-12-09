@@ -23,7 +23,12 @@ import {
 } from 'node:http';
 
 import {APP_ROUTES, type AppRoute} from '../common/routes.js';
-import {type AssetStore, type CachedAsset, loadAssets} from './assets.js';
+import {
+  NOT_FOUND_CACHE_CONTROL,
+  type AssetStore,
+  type CachedAsset,
+  loadAssets,
+} from './assets.js';
 import {SECURITY_HEADERS, type ServerConfig} from './config.js';
 
 const ALLOWED_METHODS = 'GET, HEAD';
@@ -54,12 +59,50 @@ function acceptsGzip(req: IncomingMessage): boolean {
   return !/(?:^|,)\s*gzip\s*;\s*q=0(?:\.0*)?\s*(?:,|$)/i.test(headerValue);
 }
 
+function stripWeakPrefix(etag: string): string {
+  return etag.startsWith('W/') ? etag.slice(2) : etag;
+}
+
+function matchesIfNoneMatch(req: IncomingMessage, etag: string): boolean {
+  const rawHeader = req.headers['if-none-match'];
+  if (rawHeader === undefined) {
+    return false;
+  }
+  const headerValue = Array.isArray(rawHeader)
+    ? rawHeader.join(',')
+    : rawHeader;
+  const target = stripWeakPrefix(etag);
+  return headerValue.split(',').some(candidate => {
+    const trimmed = candidate.trim();
+    return trimmed === '*' || stripWeakPrefix(trimmed) === target;
+  });
+}
+
 function writeAssetResponse(
   req: IncomingMessage,
   res: ServerResponse,
   statusCode: number,
   asset: CachedAsset,
 ): void {
+  const isNotFound = statusCode === 404;
+  const cacheControl = isNotFound
+    ? NOT_FOUND_CACHE_CONTROL
+    : asset.cacheControl;
+
+  if (statusCode === 200 && matchesIfNoneMatch(req, asset.etag)) {
+    const headers: Record<string, string> = {
+      ...SECURITY_HEADERS,
+      ETag: asset.etag,
+      'Cache-Control': cacheControl,
+    };
+    if (asset.gzip !== undefined) {
+      headers['Vary'] = 'Accept-Encoding';
+    }
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+
   const gzipBody = acceptsGzip(req) ? asset.gzip : undefined;
   const payload = gzipBody ?? asset.body;
 
@@ -67,8 +110,12 @@ function writeAssetResponse(
     ...SECURITY_HEADERS,
     'Content-Type': asset.contentType,
     'Content-Length': payload.length,
+    'Cache-Control': cacheControl,
   };
 
+  if (!isNotFound) {
+    headers['ETag'] = asset.etag;
+  }
   if (asset.gzip !== undefined) {
     headers['Vary'] = 'Accept-Encoding';
   }

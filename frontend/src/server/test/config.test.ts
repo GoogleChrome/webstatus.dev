@@ -150,5 +150,21 @@ describe('loadServerConfig', () => {
         }),
       /Out-of-range PORT value/,
     );
+    assert.throws(
+      () =>
+        loadServerConfig({
+          ...BASE_LOCAL_ENV,
+          [ENV_VARS.GOOGLE_ANALYTICS_ID.name]: 'G-1</script><script>alert(1)',
+        }),
+      /Invalid GOOGLE_ANALYTICS_ID value/,
+    );
+    assert.throws(
+      () =>
+        loadServerConfig({
+          ...BASE_LOCAL_ENV,
+          [ENV_VARS.GOOGLE_ANALYTICS_ID.name]: 'UA-12345',
+        }),
+      /Invalid GOOGLE_ANALYTICS_ID value/,
+    );
   });
 });

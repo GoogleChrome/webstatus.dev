@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import {createHash} from 'node:crypto';
 import {readdirSync, readFileSync} from 'node:fs';
 import {extname, join} from 'node:path';
 import {gzipSync} from 'node:zlib';
@@ -23,6 +24,9 @@ import {renderAppHtml} from './html.js';
 
 export const DEFAULT_CONTENT_TYPE = 'application/octet-stream';
 export const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
+export const HTML_CACHE_CONTROL = 'no-cache';
+export const STATIC_ASSET_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
+export const NOT_FOUND_CACHE_CONTROL = 'no-store';
 
 export const MIME_TYPES: Readonly<Record<string, string>> = {
   '.html': HTML_CONTENT_TYPE,
@@ -62,6 +66,8 @@ export interface CachedAsset {
   readonly body: Buffer;
   readonly gzip?: Buffer;
   readonly contentType: string;
+  readonly etag: string;
+  readonly cacheControl: string;
 }
 
 export interface AssetStore {
@@ -69,18 +75,27 @@ export interface AssetStore {
   readonly files: ReadonlyMap<string, CachedAsset>;
 }
 
+function computeWeakEtag(body: Buffer): string {
+  const digest = createHash('sha256').update(body).digest('base64url');
+  return `W/"${digest.slice(0, 22)}"`;
+}
+
 export function createCachedAsset(
   body: Buffer,
   contentType: string,
   compressible: boolean,
+  cacheControl: string,
 ): CachedAsset {
+  const etag = computeWeakEtag(body);
   if (!compressible) {
-    return {body, contentType};
+    return {body, contentType, etag, cacheControl};
   }
   return {
     body,
     gzip: gzipSync(body),
     contentType,
+    etag,
+    cacheControl,
   };
 }
 
@@ -105,7 +120,12 @@ function collectStaticFiles(
     const body = readFileSync(fullPath);
     files.set(
       urlPath,
-      createCachedAsset(body, contentType, COMPRESSIBLE_EXTENSIONS.has(ext)),
+      createCachedAsset(
+        body,
+        contentType,
+        COMPRESSIBLE_EXTENSIONS.has(ext),
+        STATIC_ASSET_CACHE_CONTROL,
+      ),
     );
   }
 }
@@ -115,6 +135,11 @@ export function loadAssets(config: ServerConfig): AssetStore {
   collectStaticFiles(config.staticDir, files);
 
   const indexBody = Buffer.from(renderAppHtml(config), 'utf8');
-  const index = createCachedAsset(indexBody, HTML_CONTENT_TYPE, true);
+  const index = createCachedAsset(
+    indexBody,
+    HTML_CONTENT_TYPE,
+    true,
+    HTML_CACHE_CONTROL,
+  );
   return {index, files};
 }
