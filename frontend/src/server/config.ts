@@ -16,18 +16,6 @@
 
 import {type AppSettings} from '../common/app-settings.js';
 
-export const ENV_VARS = {
-  PORT: 'PORT',
-  STATIC_DIR: 'STATIC_DIR',
-  API_URL: 'API_URL',
-  GOOGLE_ANALYTICS_ID: 'GOOGLE_ANALYTICS_ID',
-  FIREBASE_APP_API_KEY: 'FIREBASE_APP_API_KEY',
-  FIREBASE_APP_AUTH_DOMAIN: 'FIREBASE_APP_AUTH_DOMAIN',
-  FIREBASE_AUTH_EMULATOR_URL: 'FIREBASE_AUTH_EMULATOR_URL',
-  FIREBASE_AUTH_TENANT_ID: 'FIREBASE_AUTH_TENANT_ID',
-  K_REVISION: 'K_REVISION',
-} as const;
-
 export const DEFAULT_HOST = '0.0.0.0';
 export const DEFAULT_PORT = 5555;
 export const DEFAULT_STATIC_DIR = '/app/static';
@@ -42,6 +30,110 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
 };
+
+export interface RequiredStringEnvVar {
+  readonly name: string;
+  readonly required: true;
+  readonly parse?: (raw: string, name: string) => string;
+}
+
+export interface OptionalStringEnvVar {
+  readonly name: string;
+  readonly required: false;
+  readonly defaultValue: string;
+  readonly parse?: (raw: string, name: string) => string;
+}
+
+export interface RequiredParsedEnvVar<T> {
+  readonly name: string;
+  readonly required: true;
+  readonly parse: (raw: string, name: string) => T;
+}
+
+export interface OptionalParsedEnvVar<T> {
+  readonly name: string;
+  readonly required: false;
+  readonly defaultValue: T;
+  readonly parse: (raw: string, name: string) => T;
+}
+
+export type StringEnvVarSpec = RequiredStringEnvVar | OptionalStringEnvVar;
+export type ParsedEnvVarSpec<T> =
+  RequiredParsedEnvVar<T> | OptionalParsedEnvVar<T>;
+export type EnvVarSpec = StringEnvVarSpec | ParsedEnvVarSpec<number>;
+
+function parsePort(rawPort: string, envName: string): number {
+  if (!/^\d+$/.test(rawPort)) {
+    throw new Error(`Invalid ${envName} value: "${rawPort}"`);
+  }
+  const port = Number(rawPort);
+  if (!Number.isSafeInteger(port) || port < 0 || port > 65535) {
+    throw new Error(`Out-of-range ${envName} value: "${rawPort}"`);
+  }
+  return port;
+}
+
+function validateHttpUrl(rawUrl: string, envName: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid URL for ${envName}: "${rawUrl}"`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(
+      `Unsupported protocol for ${envName}: "${parsed.protocol}" (expected http: or https:)`,
+    );
+  }
+  return rawUrl;
+}
+
+export const ENV_VARS = {
+  PORT: {
+    name: 'PORT',
+    required: false,
+    defaultValue: DEFAULT_PORT,
+    parse: parsePort,
+  },
+  STATIC_DIR: {
+    name: 'STATIC_DIR',
+    required: false,
+    defaultValue: DEFAULT_STATIC_DIR,
+  },
+  API_URL: {
+    name: 'API_URL',
+    required: true,
+    parse: validateHttpUrl,
+  },
+  GOOGLE_ANALYTICS_ID: {
+    name: 'GOOGLE_ANALYTICS_ID',
+    required: false,
+    defaultValue: '',
+  },
+  FIREBASE_APP_API_KEY: {
+    name: 'FIREBASE_APP_API_KEY',
+    required: true,
+  },
+  FIREBASE_APP_AUTH_DOMAIN: {
+    name: 'FIREBASE_APP_AUTH_DOMAIN',
+    required: true,
+  },
+  FIREBASE_AUTH_EMULATOR_URL: {
+    name: 'FIREBASE_AUTH_EMULATOR_URL',
+    required: false,
+    defaultValue: '',
+    parse: validateHttpUrl,
+  },
+  FIREBASE_AUTH_TENANT_ID: {
+    name: 'FIREBASE_AUTH_TENANT_ID',
+    required: false,
+    defaultValue: '',
+  },
+  K_REVISION: {
+    name: 'K_REVISION',
+    required: true,
+  },
+} as const satisfies Record<string, EnvVarSpec>;
 
 export interface ServerConfig {
   readonly host: string;
@@ -60,81 +152,59 @@ function readTrimmed(env: EnvMap, name: string): string {
   return (env[name] ?? '').trim();
 }
 
-function parsePort(rawPort: string): number {
-  if (rawPort === '') {
-    return DEFAULT_PORT;
+function resolveEnvVar(env: EnvMap, spec: StringEnvVarSpec): string;
+function resolveEnvVar<T>(env: EnvMap, spec: ParsedEnvVarSpec<T>): T;
+function resolveEnvVar<T>(
+  env: EnvMap,
+  spec: StringEnvVarSpec | ParsedEnvVarSpec<T>,
+): string | T {
+  const raw = readTrimmed(env, spec.name);
+  if (raw === '') {
+    if (spec.required) {
+      throw new Error(`Missing required environment variable: ${spec.name}`);
+    }
+    return spec.defaultValue;
   }
-  if (!/^\d+$/.test(rawPort)) {
-    throw new Error(`Invalid ${ENV_VARS.PORT} value: "${rawPort}"`);
-  }
-  const port = Number(rawPort);
-  if (!Number.isSafeInteger(port) || port < 0 || port > 65535) {
-    throw new Error(`Out-of-range ${ENV_VARS.PORT} value: "${rawPort}"`);
-  }
-  return port;
-}
-
-function validateHttpUrl(envName: string, rawUrl: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error(`Invalid URL for ${envName}: "${rawUrl}"`);
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(
-      `Unsupported protocol for ${envName}: "${parsed.protocol}" (expected http: or https:)`,
-    );
-  }
-  return rawUrl;
+  return spec.parse ? spec.parse(raw, spec.name) : raw;
 }
 
 export function loadServerConfig(env: EnvMap): ServerConfig {
-  const requiredNames = [
-    ENV_VARS.API_URL,
-    ENV_VARS.FIREBASE_APP_API_KEY,
-    ENV_VARS.FIREBASE_APP_AUTH_DOMAIN,
-    ENV_VARS.K_REVISION,
-  ] as const;
-
-  const missing = requiredNames.filter(name => readTrimmed(env, name) === '');
+  const missing = Object.values(ENV_VARS)
+    .filter(spec => spec.required && readTrimmed(env, spec.name) === '')
+    .map(spec => spec.name);
   if (missing.length > 0) {
     throw new Error(
       `Missing required environment variable(s): ${missing.join(', ')}`,
     );
   }
 
-  const apiUrl = validateHttpUrl(
-    ENV_VARS.API_URL,
-    readTrimmed(env, ENV_VARS.API_URL),
-  );
-  const firebaseApiKey = readTrimmed(env, ENV_VARS.FIREBASE_APP_API_KEY);
-  const firebaseAuthDomain = readTrimmed(
+  const port = resolveEnvVar(env, ENV_VARS.PORT);
+  const staticDir = resolveEnvVar(env, ENV_VARS.STATIC_DIR);
+  const apiUrl = resolveEnvVar(env, ENV_VARS.API_URL);
+  const googleAnalyticsId = resolveEnvVar(env, ENV_VARS.GOOGLE_ANALYTICS_ID);
+  const firebaseApiKey = resolveEnvVar(env, ENV_VARS.FIREBASE_APP_API_KEY);
+  const firebaseAuthDomain = resolveEnvVar(
     env,
     ENV_VARS.FIREBASE_APP_AUTH_DOMAIN,
   );
-  const kRevision = readTrimmed(env, ENV_VARS.K_REVISION);
-
-  const emulatorURL = readTrimmed(env, ENV_VARS.FIREBASE_AUTH_EMULATOR_URL);
-  const tenantID = readTrimmed(env, ENV_VARS.FIREBASE_AUTH_TENANT_ID);
+  const emulatorURL = resolveEnvVar(env, ENV_VARS.FIREBASE_AUTH_EMULATOR_URL);
+  const tenantID = resolveEnvVar(env, ENV_VARS.FIREBASE_AUTH_TENANT_ID);
+  const kRevision = resolveEnvVar(env, ENV_VARS.K_REVISION);
 
   if (emulatorURL === '' && tenantID === '') {
     throw new Error(
-      `At least one of ${ENV_VARS.FIREBASE_AUTH_EMULATOR_URL} or ${ENV_VARS.FIREBASE_AUTH_TENANT_ID} must be set`,
+      `At least one of ${ENV_VARS.FIREBASE_AUTH_EMULATOR_URL.name} or ${ENV_VARS.FIREBASE_AUTH_TENANT_ID.name} must be set`,
     );
-  }
-  if (emulatorURL !== '') {
-    validateHttpUrl(ENV_VARS.FIREBASE_AUTH_EMULATOR_URL, emulatorURL);
   }
 
   return {
     host: DEFAULT_HOST,
-    port: parsePort(readTrimmed(env, ENV_VARS.PORT)),
-    staticDir: readTrimmed(env, ENV_VARS.STATIC_DIR) || DEFAULT_STATIC_DIR,
+    port,
+    staticDir,
     keepAliveTimeoutMs: KEEP_ALIVE_TIMEOUT_MS,
     headersTimeoutMs: HEADERS_TIMEOUT_MS,
     version: Buffer.from(kRevision, 'utf8').toString('base64url'),
-    googleAnalyticsId: readTrimmed(env, ENV_VARS.GOOGLE_ANALYTICS_ID),
+    googleAnalyticsId,
     appSettings: {
       apiUrl,
       firebase: {

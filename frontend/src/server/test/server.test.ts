@@ -105,14 +105,14 @@ describe('frontend HTTP server', () => {
     );
 
     const config = loadServerConfig({
-      [ENV_VARS.PORT]: '0',
-      [ENV_VARS.STATIC_DIR]: staticDir,
-      [ENV_VARS.API_URL]: 'http://localhost:8080',
-      [ENV_VARS.FIREBASE_APP_API_KEY]: 'local',
-      [ENV_VARS.FIREBASE_APP_AUTH_DOMAIN]: 'local',
-      [ENV_VARS.FIREBASE_AUTH_EMULATOR_URL]: 'http://localhost:9099',
-      [ENV_VARS.K_REVISION]: 'local',
-      [ENV_VARS.GOOGLE_ANALYTICS_ID]: 'G-TEST',
+      [ENV_VARS.PORT.name]: '0',
+      [ENV_VARS.STATIC_DIR.name]: staticDir,
+      [ENV_VARS.API_URL.name]: 'http://localhost:8080',
+      [ENV_VARS.FIREBASE_APP_API_KEY.name]: 'local',
+      [ENV_VARS.FIREBASE_APP_AUTH_DOMAIN.name]: 'local',
+      [ENV_VARS.FIREBASE_AUTH_EMULATOR_URL.name]: 'http://localhost:9099',
+      [ENV_VARS.K_REVISION.name]: 'local',
+      [ENV_VARS.GOOGLE_ANALYTICS_ID.name]: 'G-TEST',
     });
 
     server = createAppServer(config);

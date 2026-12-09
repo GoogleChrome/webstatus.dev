@@ -27,20 +27,20 @@ import {
 } from '../config.js';
 
 const BASE_CLOUD_RUN_ENV = {
-  [ENV_VARS.API_URL]: 'https://api.webstatus.dev',
-  [ENV_VARS.FIREBASE_APP_API_KEY]: 'test-api-key',
-  [ENV_VARS.FIREBASE_APP_AUTH_DOMAIN]: 'webstatus-dev.firebaseapp.com',
-  [ENV_VARS.FIREBASE_AUTH_TENANT_ID]: 'tenant-123',
-  [ENV_VARS.K_REVISION]: 'prod-frontend-00042-xyz',
-  [ENV_VARS.GOOGLE_ANALYTICS_ID]: 'G-TEST1234',
+  [ENV_VARS.API_URL.name]: 'https://api.webstatus.dev',
+  [ENV_VARS.FIREBASE_APP_API_KEY.name]: 'test-api-key',
+  [ENV_VARS.FIREBASE_APP_AUTH_DOMAIN.name]: 'webstatus-dev.firebaseapp.com',
+  [ENV_VARS.FIREBASE_AUTH_TENANT_ID.name]: 'tenant-123',
+  [ENV_VARS.K_REVISION.name]: 'prod-frontend-00042-xyz',
+  [ENV_VARS.GOOGLE_ANALYTICS_ID.name]: 'G-TEST1234',
 };
 
 const BASE_LOCAL_ENV = {
-  [ENV_VARS.API_URL]: 'http://localhost:8080',
-  [ENV_VARS.FIREBASE_APP_API_KEY]: 'local',
-  [ENV_VARS.FIREBASE_APP_AUTH_DOMAIN]: 'local',
-  [ENV_VARS.FIREBASE_AUTH_EMULATOR_URL]: 'http://localhost:9099',
-  [ENV_VARS.K_REVISION]: 'local',
+  [ENV_VARS.API_URL.name]: 'http://localhost:8080',
+  [ENV_VARS.FIREBASE_APP_API_KEY.name]: 'local',
+  [ENV_VARS.FIREBASE_APP_AUTH_DOMAIN.name]: 'local',
+  [ENV_VARS.FIREBASE_AUTH_EMULATOR_URL.name]: 'http://localhost:9099',
+  [ENV_VARS.K_REVISION.name]: 'local',
 };
 
 describe('loadServerConfig', () => {
@@ -73,8 +73,8 @@ describe('loadServerConfig', () => {
   it('loads a valid local configuration with emulator URL and no GA ID', () => {
     const config = loadServerConfig({
       ...BASE_LOCAL_ENV,
-      [ENV_VARS.PORT]: '8081',
-      [ENV_VARS.STATIC_DIR]: '/tmp/static',
+      [ENV_VARS.PORT.name]: '8081',
+      [ENV_VARS.STATIC_DIR.name]: '/tmp/static',
     });
     assert.equal(config.port, 8081);
     assert.equal(config.staticDir, '/tmp/static');
@@ -97,10 +97,10 @@ describe('loadServerConfig', () => {
     assert.throws(
       () =>
         loadServerConfig({
-          [ENV_VARS.API_URL]: 'https://api.webstatus.dev',
-          [ENV_VARS.FIREBASE_APP_API_KEY]: 'key',
-          [ENV_VARS.FIREBASE_APP_AUTH_DOMAIN]: 'domain',
-          [ENV_VARS.K_REVISION]: 'rev-1',
+          [ENV_VARS.API_URL.name]: 'https://api.webstatus.dev',
+          [ENV_VARS.FIREBASE_APP_API_KEY.name]: 'key',
+          [ENV_VARS.FIREBASE_APP_AUTH_DOMAIN.name]: 'domain',
+          [ENV_VARS.K_REVISION.name]: 'rev-1',
         }),
       /At least one of FIREBASE_AUTH_EMULATOR_URL or FIREBASE_AUTH_TENANT_ID must be set/,
     );
@@ -111,7 +111,7 @@ describe('loadServerConfig', () => {
       () =>
         loadServerConfig({
           ...BASE_LOCAL_ENV,
-          [ENV_VARS.API_URL]: 'not-a-url',
+          [ENV_VARS.API_URL.name]: 'not-a-url',
         }),
       /Invalid URL for API_URL/,
     );
@@ -119,7 +119,7 @@ describe('loadServerConfig', () => {
       () =>
         loadServerConfig({
           ...BASE_LOCAL_ENV,
-          [ENV_VARS.API_URL]: 'javascript:alert(1)',
+          [ENV_VARS.API_URL.name]: 'javascript:alert(1)',
         }),
       /Unsupported protocol for API_URL/,
     );
@@ -130,7 +130,7 @@ describe('loadServerConfig', () => {
       () =>
         loadServerConfig({
           ...BASE_LOCAL_ENV,
-          [ENV_VARS.FIREBASE_AUTH_EMULATOR_URL]: 'ftp://localhost:9099',
+          [ENV_VARS.FIREBASE_AUTH_EMULATOR_URL.name]: 'ftp://localhost:9099',
         }),
       /Unsupported protocol for FIREBASE_AUTH_EMULATOR_URL/,
     );
@@ -138,7 +138,7 @@ describe('loadServerConfig', () => {
       () =>
         loadServerConfig({
           ...BASE_LOCAL_ENV,
-          [ENV_VARS.PORT]: 'abc',
+          [ENV_VARS.PORT.name]: 'abc',
         }),
       /Invalid PORT value/,
     );
@@ -146,7 +146,7 @@ describe('loadServerConfig', () => {
       () =>
         loadServerConfig({
           ...BASE_LOCAL_ENV,
-          [ENV_VARS.PORT]: '70000',
+          [ENV_VARS.PORT.name]: '70000',
         }),
       /Out-of-range PORT value/,
     );
