@@ -18,7 +18,7 @@ locals {
   # The official, public Google-built OpenTelemetry Collector image.
   # Hardcoding this here allows upgrading the collector version across all services,
   # jobs, and workers in a single place.
-  otel_collector_image = "us-docker.pkg.dev/cloud-ops-agents-artifacts/google-cloud-opentelemetry-collector/otelcol-google:0.151.0"
+  otel_collector_image = "us-docker.pkg.dev/cloud-ops-agents-artifacts/google-cloud-opentelemetry-collector/otelcol-google:0.166.0"
 
   # The volume mount path for the OpenTelemetry collector configuration file.
   # Swapping the collector image (e.g. upstream vs Google-managed) often requires
