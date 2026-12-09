@@ -1,0 +1,149 @@
+/**
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import {
+  createServer,
+  type IncomingMessage,
+  type RequestListener,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
+
+import {APP_ROUTES, type AppRoute} from '../common/routes.js';
+import {type AssetStore, type CachedAsset, loadAssets} from './assets.js';
+import {SECURITY_HEADERS, type ServerConfig} from './config.js';
+
+const ALLOWED_METHODS = 'GET, HEAD';
+const WWW_HOST_PATTERN = /^www\.(.+)$/i;
+const DEFAULT_BASE_URL = 'http://localhost';
+
+export function createRouteMatchers(
+  routes: readonly AppRoute[],
+): readonly URLPattern[] {
+  return routes.map(route => new URLPattern({pathname: route.path}));
+}
+
+function resolveForwardedProto(req: IncomingMessage): 'http' | 'https' {
+  const rawHeader = req.headers['x-forwarded-proto'];
+  const headerValue = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  const firstProto = (headerValue ?? '').split(',')[0].trim().toLowerCase();
+  return firstProto === 'https' ? 'https' : 'http';
+}
+
+function acceptsGzip(req: IncomingMessage): boolean {
+  const rawHeader = req.headers['accept-encoding'];
+  const headerValue = Array.isArray(rawHeader)
+    ? rawHeader.join(',')
+    : (rawHeader ?? '');
+  if (!/\bgzip\b/i.test(headerValue)) {
+    return false;
+  }
+  return !/(?:^|,)\s*gzip\s*;\s*q=0(?:\.0*)?\s*(?:,|$)/i.test(headerValue);
+}
+
+function writeAssetResponse(
+  req: IncomingMessage,
+  res: ServerResponse,
+  statusCode: number,
+  asset: CachedAsset,
+): void {
+  const gzipBody = acceptsGzip(req) ? asset.gzip : undefined;
+  const payload = gzipBody ?? asset.body;
+
+  const headers: Record<string, string | number> = {
+    ...SECURITY_HEADERS,
+    'Content-Type': asset.contentType,
+    'Content-Length': payload.length,
+  };
+
+  if (asset.gzip !== undefined) {
+    headers['Vary'] = 'Accept-Encoding';
+  }
+  if (gzipBody !== undefined) {
+    headers['Content-Encoding'] = 'gzip';
+  }
+
+  res.writeHead(statusCode, headers);
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  res.end(payload);
+}
+
+export function createRequestHandler(
+  assets: AssetStore,
+  routeMatchers: readonly URLPattern[] = createRouteMatchers(APP_ROUTES),
+): RequestListener {
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, {
+        ...SECURITY_HEADERS,
+        Allow: ALLOWED_METHODS,
+      });
+      res.end();
+      return;
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(req.url ?? '/', DEFAULT_BASE_URL);
+    } catch {
+      res.writeHead(400, SECURITY_HEADERS);
+      res.end('Bad Request');
+      return;
+    }
+
+    const host = req.headers.host ?? '';
+    const wwwMatch = WWW_HOST_PATTERN.exec(host);
+    if (wwwMatch !== null) {
+      const proto = resolveForwardedProto(req);
+      const targetHost = wwwMatch[1];
+      if (!/[\s/@]/.test(targetHost)) {
+        res.writeHead(301, {
+          ...SECURITY_HEADERS,
+          Location: `${proto}://${targetHost}${parsedUrl.pathname}${parsedUrl.search}`,
+        });
+        res.end();
+        return;
+      }
+    }
+
+    const {pathname} = parsedUrl;
+
+    const staticAsset = assets.files.get(pathname);
+    if (staticAsset !== undefined) {
+      writeAssetResponse(req, res, 200, staticAsset);
+      return;
+    }
+
+    const isKnownRoute = routeMatchers.some(pattern =>
+      pattern.test({pathname}),
+    );
+    writeAssetResponse(req, res, isKnownRoute ? 200 : 404, assets.index);
+  };
+}
+
+export function createAppServer(
+  config: ServerConfig,
+  assets: AssetStore = loadAssets(config),
+): Server {
+  const handler = createRequestHandler(assets);
+  const server = createServer(handler);
+  server.keepAliveTimeout = config.keepAliveTimeoutMs;
+  server.headersTimeout = config.headersTimeoutMs;
+  return server;
+}

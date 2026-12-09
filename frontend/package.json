@@ -2,7 +2,7 @@
   "name": "frontend",
   "version": "1.0.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "description": "webstatus.dev frontend",
   "main": "index.js",
@@ -14,9 +14,10 @@
     "lint-fix": "cd .. && prettier frontend/ --write && cd frontend && eslint \"**/*.{js,ts}\" --fix",
     "local": "npm run build && TODO",
     "postinstall": "./scripts/postinstall.js",
-    "start": "node dist/server/index.js",
+    "start": "node dist/server/index.mjs",
     "cp-imgs": "mkdir -p build/public/img && cp -v -r src/static/img/* build/public/img && cp -v .postinstall/static/img/* build/public/img",
-    "test": "BUILD_ENV=local npm run build && npm run cp-imgs && wtr --coverage",
+    "test:server": "node --test 'build/server/**/test/*.test.js'",
+    "test": "BUILD_ENV=local npm run build && npm run cp-imgs && npm run test:server && wtr --coverage",
     "test:watch": "BUILD_ENV=local npm run build && concurrently -k --raw \"tsc --watch --preserveWatchOutput\"  \"wtr --watch --coverage\" "
   },
   "devDependencies": {

@@ -12,9 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-FROM node:26.5.0-alpine3.23 AS base
-
-FROM base AS builder
+FROM node:26.5.0-alpine3.23 AS builder
 
 WORKDIR /work
 ARG service_dir
@@ -32,38 +30,12 @@ COPY ${service_dir}/ /work/${service_dir}/
 RUN npm run postinstall || true
 RUN npm run build
 
-
-FROM base AS production
-
-WORKDIR /work
-ARG service_dir
-COPY --from=builder /work/package.json /work/package.json
-COPY --from=builder /work/package-lock.json /work/package-lock.json
-COPY --from=builder /work/${service_dir}/package.json /work/${service_dir}/package.json
-WORKDIR /work/${service_dir}
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci --ignore-scripts --production
-RUN ln -s /work/node_modules /work/${service_dir}/node_modules
-COPY --from=builder /work/${service_dir}/dist /work/${service_dir}/dist
-CMD ["npm", "run", "start"]
-
-FROM nginx:1.31.8-alpine-slim AS placeholder
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:856db4bb580bcae43603aeba041fb63ed778add6d65a48a09dcdf6005a271b2c AS static
 
 ARG service_dir
-COPY --from=builder /work/${service_dir}/nginx.conf /etc/nginx/nginx.conf
-COPY --from=builder /work/${service_dir}/placeholder/static /usr/share/nginx/html
-COPY --from=builder /work/${service_dir}/scripts/setup_server.sh /docker-entrypoint.d/setup_server.sh
-
-FROM nginx:1.31.8-alpine-slim AS static
-
-# Upgrade base OS packages to apply security patches (remediates CVE-2026-85091 in zlib)
-RUN apk upgrade --no-cache && \
-    apk add --no-cache coreutils
-
-ARG service_dir
-COPY --from=builder /work/${service_dir}/nginx.conf /etc/nginx/nginx.conf
-COPY --from=production /work/${service_dir}/dist/static /usr/share/nginx/html
-# This fixes the case when git pull uses the wrong permission.
-RUN find /usr/share/nginx/html -type d -exec chmod o+x {} + && \
-    chmod -R o+r /usr/share/nginx/html
-COPY --from=builder /work/${service_dir}/scripts/setup_server.sh /docker-entrypoint.d/setup_server.sh
+WORKDIR /app
+ENV STATIC_DIR=/app/static
+COPY --from=builder /work/${service_dir}/dist/server/index.mjs /app/server/index.mjs
+COPY --from=builder /work/${service_dir}/dist/static /app/static
+EXPOSE 5555
+CMD ["/app/server/index.mjs"]
