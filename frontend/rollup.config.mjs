@@ -45,8 +45,6 @@ export default [
         targets: [
           // Copy the img files
           {src: 'build/public/img/*', dest: 'dist/static/public/img'},
-          // Copy the html file
-          {src: 'src/static/index.html', dest: 'dist/static'},
         ],
         verbose: true,
       }),
@@ -67,5 +65,14 @@ export default [
       console.warn(warning.message);
     },
     preserveEntrySignatures: 'strict',
+  },
+  {
+    input: 'build/server/index.js',
+    external: id => id.startsWith('node:'),
+    output: {
+      file: 'dist/server/index.mjs',
+      format: 'es',
+      sourcemap: isLocalEnv,
+    },
   },
 ];

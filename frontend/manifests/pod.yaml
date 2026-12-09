@@ -19,13 +19,17 @@ metadata:
   labels:
     app.kubernetes.io/name: frontend
   annotations:
-    # This disables debug mode since this is running an NGINX container.
+    # Disable debug mode for the distroless nonroot container.
     debug.cloud.google.com/config: '{}'
 spec:
   containers:
     - name: frontend
       image: frontend
       imagePullPolicy: Never # Need this for pushing directly into minikube
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
       ports:
         - containerPort: 5555
           name: http-frontend
