@@ -35,7 +35,13 @@ DOCKERFILES := \
 		stop-local \
 		port-forward-manual \
 		port-forward-terminate \
-		unstaged-changes
+		unstaged-changes \
+		build-image \
+		scan-service \
+		scan-image \
+		list-services \
+		$(BUILD_IMAGE_TARGETS) \
+		$(SCAN_SERVICE_TARGETS)
 
 build: gen go-build node-install
 
@@ -605,4 +611,53 @@ download-playwright-report-from-run-%: check-gh-login
 	rm -rf playwright-report
 	mkdir -p playwright-report
 	gh run download -R $(GH_REPO) $* -n playwright-report --dir playwright-report
+
+################################
+# Container Image Build & Scan
+################################
+GO_IMAGE_SERVICES := \
+	$(patsubst %/cmd/server,%,$(wildcard */cmd/server)) \
+	$(patsubst %/cmd/job,%,$(wildcard workers/*/cmd/job workflows/steps/services/*/cmd/job))
+IMAGE_SERVICES := $(sort frontend otel $(GO_IMAGE_SERVICES))
+BUILD_IMAGE_TARGETS := $(addprefix build-image-,$(IMAGE_SERVICES))
+SCAN_SERVICE_TARGETS := $(addprefix scan-service-,$(IMAGE_SERVICES))
+
+# List all services supported by build-image-* and scan-service-* targets
+list-services:
+	@printf '%s\n' $(IMAGE_SERVICES)
+
+# Tab-completable per-service targets (e.g. make build-image-<TAB> / make scan-service-<TAB>)
+$(BUILD_IMAGE_TARGETS): build-image-%:
+	./util/image_scan.sh build "$*"
+
+$(SCAN_SERVICE_TARGETS): scan-service-%:
+	./util/image_scan.sh scan-service "$*" $(OSV_SCANNER_ARGS)
+
+# Build a single service image locally (e.g. make build-image-backend or make build-image SERVICE=backend)
+build-image:
+	@if [ -z "$(SERVICE)" ]; then \
+		echo "Usage: make build-image-<service>  (or: make build-image SERVICE=<service>)" >&2; \
+		echo "Run 'make list-services' to see available services." >&2; \
+		exit 1; \
+	fi
+	./util/image_scan.sh build "$(SERVICE)"
+
+# Build and scan a single service image with Google OSV-Scanner v2
+# (e.g. make scan-service-backend or make scan-service SERVICE=backend OSV_SCANNER_ARGS="--format json")
+scan-service:
+	@if [ -z "$(SERVICE)" ]; then \
+		echo "Usage: make scan-service-<service>  (or: make scan-service SERVICE=<service> [OSV_SCANNER_ARGS=...])" >&2; \
+		echo "Run 'make list-services' to see available services." >&2; \
+		exit 1; \
+	fi
+	./util/image_scan.sh scan-service "$(SERVICE)" $(OSV_SCANNER_ARGS)
+
+# Scan any local tag or private GCP Artifact Registry image URI with OSV-Scanner v2
+# (e.g. make scan-image IMAGE=us-central1-docker.pkg.dev/.../backend@sha256:...)
+scan-image:
+	@if [ -z "$(IMAGE)" ]; then \
+		echo "Usage: make scan-image IMAGE=<local-tag-or-registry-uri> [OSV_SCANNER_ARGS=...]" >&2; \
+		exit 1; \
+	fi
+	./util/image_scan.sh scan-image "$(IMAGE)" $(OSV_SCANNER_ARGS)
 
