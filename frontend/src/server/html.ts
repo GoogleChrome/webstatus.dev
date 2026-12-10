@@ -14,13 +14,16 @@
  * limitations under the License.
  */
 
-// Boot-time-only HTML shell renderer consuming validated server configuration.
-// Do NOT interpolate per-request user input into raw template strings here;
-// future dynamic/SSR rendering should use a context-aware template engine
-// (such as @lit-labs/ssr).
+/**
+ * @fileoverview Boot-time-only HTML shell renderer consuming validated server
+ * configuration. Do NOT interpolate per-request user input into raw template
+ * strings here; future dynamic/SSR rendering should use a context-aware
+ * template engine (such as `@lit-labs/ssr`).
+ */
 
 import {type ServerConfig} from './config.js';
 
+const HTML_ESCAPE_PATTERN = /[&<>"']/g;
 const HTML_ESCAPE_MAP: Readonly<Record<string, string>> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -29,15 +32,16 @@ const HTML_ESCAPE_MAP: Readonly<Record<string, string>> = {
   "'": '&#39;',
 };
 
+/** Escapes HTML special characters for safe interpolation inside attributes. */
 export function escapeHtmlAttr(value: string): string {
-  return value.replace(/[&<>"']/g, ch => HTML_ESCAPE_MAP[ch] ?? ch);
+  return value.replace(HTML_ESCAPE_PATTERN, ch => HTML_ESCAPE_MAP[ch] ?? ch);
 }
 
-// googleAnalyticsId is validated at startup against /^G-[A-Z0-9]+$/ in config.ts.
 function renderGoogleAnalytics(googleAnalyticsId: string): string {
   if (googleAnalyticsId === '') {
     return '';
   }
+  // googleAnalyticsId is validated against /^G-[A-Z0-9]+$/ in config.ts.
   return `    <!-- Google tag (gtag.js) -->
     <script
       async
@@ -55,6 +59,7 @@ function renderGoogleAnalytics(googleAnalyticsId: string): string {
 `;
 }
 
+/** Renders the SPA HTML shell once at startup from validated `ServerConfig`. */
 export function renderAppHtml(config: ServerConfig): string {
   const preconnectHref = escapeHtmlAttr(config.appSettings.apiUrl);
   const serializedSettings = escapeHtmlAttr(JSON.stringify(config.appSettings));

@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+/**
+ * @fileoverview Frontend HTTP server handling static assets, declarative SPA
+ * routing, compression, conditional caching, redirects, and security headers.
+ */
+
 import {
   createServer,
   type IncomingMessage,
@@ -25,19 +30,59 @@ import {
 import {APP_ROUTES, type AppRoute} from '../common/routes.js';
 import {
   NOT_FOUND_CACHE_CONTROL,
+  WEAK_ETAG_PREFIX,
   type AssetStore,
   type CachedAsset,
   loadAssets,
 } from './assets.js';
 import {SECURITY_HEADERS, type ServerConfig} from './config.js';
 
-const ALLOWED_METHODS = 'GET, HEAD';
-const WWW_HOST_PATTERN = /^www\.(.+)$/i;
-const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\//i;
+const HTTP_STATUS = {
+  OK: 200,
+  MOVED_PERMANENTLY: 301,
+  NOT_MODIFIED: 304,
+  BAD_REQUEST: 400,
+  NOT_FOUND: 404,
+  METHOD_NOT_ALLOWED: 405,
+} as const;
+
+const HTTP_METHODS = {
+  GET: 'GET',
+  HEAD: 'HEAD',
+} as const;
+
+const HTTP_HEADERS = {
+  ACCEPT_ENCODING: 'accept-encoding',
+  ALLOW: 'Allow',
+  CACHE_CONTROL: 'Cache-Control',
+  CONTENT_ENCODING: 'Content-Encoding',
+  CONTENT_LENGTH: 'Content-Length',
+  CONTENT_TYPE: 'Content-Type',
+  ETAG: 'ETag',
+  IF_NONE_MATCH: 'if-none-match',
+  LOCATION: 'Location',
+  VARY: 'Vary',
+  X_FORWARDED_PROTO: 'x-forwarded-proto',
+} as const;
+
+const ALLOWED_METHODS = `${HTTP_METHODS.GET}, ${HTTP_METHODS.HEAD}`;
+const GZIP_ENCODING = 'gzip';
+const VARY_ACCEPT_ENCODING = 'Accept-Encoding';
+const WILDCARD_ETAG = '*';
+const BAD_REQUEST_BODY = 'Bad Request';
 const DEFAULT_BASE_URL = 'http://localhost';
+
+const WWW_HOST_PATTERN = /^www\.(.+)$/i;
+const UNSAFE_HOST_CHARS_PATTERN = /[\s/@]/;
+const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\//i;
+const REPEATED_SLASH_PATTERN = /\/{2,}/g;
+const GZIP_TOKEN_PATTERN = /\bgzip\b/i;
+const GZIP_DISABLED_PATTERN = /(?:^|,)\s*gzip\s*;\s*q=0(?:\.0*)?\s*(?:,|$)/i;
 
 function parseRequestUrl(rawUrl: string): URL | undefined {
   try {
+    // Prefix non-absolute targets with DEFAULT_BASE_URL so leading "//" is not
+    // misinterpreted as a scheme-relative host (e.g. "//stats" -> host "stats").
     const input = ABSOLUTE_HTTP_URL_PATTERN.test(rawUrl)
       ? rawUrl
       : `${DEFAULT_BASE_URL}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
@@ -45,13 +90,14 @@ function parseRequestUrl(rawUrl: string): URL | undefined {
     // Collapse repeated slashes (matching Nginx's default merge_slashes on) so
     // paths like //stats or /features//grid resolve consistently and pathname
     // can never begin with "//".
-    parsed.pathname = parsed.pathname.replace(/\/{2,}/g, '/');
+    parsed.pathname = parsed.pathname.replace(REPEATED_SLASH_PATTERN, '/');
     return parsed;
   } catch {
     return undefined;
   }
 }
 
+/** Compiles declarative `AppRoute` entries into `URLPattern` matchers. */
 export function createRouteMatchers(
   routes: readonly AppRoute[],
 ): readonly URLPattern[] {
@@ -59,29 +105,31 @@ export function createRouteMatchers(
 }
 
 function resolveForwardedProto(req: IncomingMessage): 'http' | 'https' {
-  const rawHeader = req.headers['x-forwarded-proto'];
+  const rawHeader = req.headers[HTTP_HEADERS.X_FORWARDED_PROTO];
   const headerValue = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
   const firstProto = (headerValue ?? '').split(',')[0].trim().toLowerCase();
   return firstProto === 'https' ? 'https' : 'http';
 }
 
 function acceptsGzip(req: IncomingMessage): boolean {
-  const rawHeader = req.headers['accept-encoding'];
+  const rawHeader = req.headers[HTTP_HEADERS.ACCEPT_ENCODING];
   const headerValue = Array.isArray(rawHeader)
     ? rawHeader.join(',')
     : (rawHeader ?? '');
-  if (!/\bgzip\b/i.test(headerValue)) {
+  if (!GZIP_TOKEN_PATTERN.test(headerValue)) {
     return false;
   }
-  return !/(?:^|,)\s*gzip\s*;\s*q=0(?:\.0*)?\s*(?:,|$)/i.test(headerValue);
+  return !GZIP_DISABLED_PATTERN.test(headerValue);
 }
 
 function stripWeakPrefix(etag: string): string {
-  return etag.startsWith('W/') ? etag.slice(2) : etag;
+  return etag.startsWith(WEAK_ETAG_PREFIX)
+    ? etag.slice(WEAK_ETAG_PREFIX.length)
+    : etag;
 }
 
 function matchesIfNoneMatch(req: IncomingMessage, etag: string): boolean {
-  const rawHeader = req.headers['if-none-match'];
+  const rawHeader = req.headers[HTTP_HEADERS.IF_NONE_MATCH];
   if (rawHeader === undefined) {
     return false;
   }
@@ -91,7 +139,7 @@ function matchesIfNoneMatch(req: IncomingMessage, etag: string): boolean {
   const target = stripWeakPrefix(etag);
   return headerValue.split(',').some(candidate => {
     const trimmed = candidate.trim();
-    return trimmed === '*' || stripWeakPrefix(trimmed) === target;
+    return trimmed === WILDCARD_ETAG || stripWeakPrefix(trimmed) === target;
   });
 }
 
@@ -101,21 +149,21 @@ function writeAssetResponse(
   statusCode: number,
   asset: CachedAsset,
 ): void {
-  const isNotFound = statusCode === 404;
+  const isNotFound = statusCode === HTTP_STATUS.NOT_FOUND;
   const cacheControl = isNotFound
     ? NOT_FOUND_CACHE_CONTROL
     : asset.cacheControl;
 
-  if (statusCode === 200 && matchesIfNoneMatch(req, asset.etag)) {
+  if (statusCode === HTTP_STATUS.OK && matchesIfNoneMatch(req, asset.etag)) {
     const headers: Record<string, string> = {
       ...SECURITY_HEADERS,
-      ETag: asset.etag,
-      'Cache-Control': cacheControl,
+      [HTTP_HEADERS.ETAG]: asset.etag,
+      [HTTP_HEADERS.CACHE_CONTROL]: cacheControl,
     };
     if (asset.gzip !== undefined) {
-      headers['Vary'] = 'Accept-Encoding';
+      headers[HTTP_HEADERS.VARY] = VARY_ACCEPT_ENCODING;
     }
-    res.writeHead(304, headers);
+    res.writeHead(HTTP_STATUS.NOT_MODIFIED, headers);
     res.end();
     return;
   }
@@ -125,38 +173,39 @@ function writeAssetResponse(
 
   const headers: Record<string, string | number> = {
     ...SECURITY_HEADERS,
-    'Content-Type': asset.contentType,
-    'Content-Length': payload.length,
-    'Cache-Control': cacheControl,
+    [HTTP_HEADERS.CONTENT_TYPE]: asset.contentType,
+    [HTTP_HEADERS.CONTENT_LENGTH]: payload.length,
+    [HTTP_HEADERS.CACHE_CONTROL]: cacheControl,
   };
 
   if (!isNotFound) {
-    headers['ETag'] = asset.etag;
+    headers[HTTP_HEADERS.ETAG] = asset.etag;
   }
   if (asset.gzip !== undefined) {
-    headers['Vary'] = 'Accept-Encoding';
+    headers[HTTP_HEADERS.VARY] = VARY_ACCEPT_ENCODING;
   }
   if (gzipBody !== undefined) {
-    headers['Content-Encoding'] = 'gzip';
+    headers[HTTP_HEADERS.CONTENT_ENCODING] = GZIP_ENCODING;
   }
 
   res.writeHead(statusCode, headers);
-  if (req.method === 'HEAD') {
+  if (req.method === HTTP_METHODS.HEAD) {
     res.end();
     return;
   }
   res.end(payload);
 }
 
+/** Creates the HTTP request listener serving static assets and SPA routes. */
 export function createRequestHandler(
   assets: AssetStore,
   routeMatchers: readonly URLPattern[] = createRouteMatchers(APP_ROUTES),
 ): RequestListener {
   return (req: IncomingMessage, res: ServerResponse): void => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, {
+    if (req.method !== HTTP_METHODS.GET && req.method !== HTTP_METHODS.HEAD) {
+      res.writeHead(HTTP_STATUS.METHOD_NOT_ALLOWED, {
         ...SECURITY_HEADERS,
-        Allow: ALLOWED_METHODS,
+        [HTTP_HEADERS.ALLOW]: ALLOWED_METHODS,
       });
       res.end();
       return;
@@ -164,8 +213,8 @@ export function createRequestHandler(
 
     const parsedUrl = parseRequestUrl(req.url ?? '/');
     if (parsedUrl === undefined) {
-      res.writeHead(400, SECURITY_HEADERS);
-      res.end('Bad Request');
+      res.writeHead(HTTP_STATUS.BAD_REQUEST, SECURITY_HEADERS);
+      res.end(BAD_REQUEST_BODY);
       return;
     }
 
@@ -174,10 +223,10 @@ export function createRequestHandler(
     if (wwwMatch !== null) {
       const proto = resolveForwardedProto(req);
       const targetHost = wwwMatch[1];
-      if (!/[\s/@]/.test(targetHost)) {
-        res.writeHead(301, {
+      if (!UNSAFE_HOST_CHARS_PATTERN.test(targetHost)) {
+        res.writeHead(HTTP_STATUS.MOVED_PERMANENTLY, {
           ...SECURITY_HEADERS,
-          Location: `${proto}://${targetHost}${parsedUrl.pathname}${parsedUrl.search}`,
+          [HTTP_HEADERS.LOCATION]: `${proto}://${targetHost}${parsedUrl.pathname}${parsedUrl.search}`,
         });
         res.end();
         return;
@@ -188,17 +237,25 @@ export function createRequestHandler(
 
     const staticAsset = assets.files.get(pathname);
     if (staticAsset !== undefined) {
-      writeAssetResponse(req, res, 200, staticAsset);
+      writeAssetResponse(req, res, HTTP_STATUS.OK, staticAsset);
       return;
     }
 
+    // Return HTTP 404 with the SPA HTML shell for unknown paths so the client
+    // router renders the styled not-found component while preserving 404 status.
     const isKnownRoute = routeMatchers.some(pattern =>
       pattern.test({pathname}),
     );
-    writeAssetResponse(req, res, isKnownRoute ? 200 : 404, assets.index);
+    writeAssetResponse(
+      req,
+      res,
+      isKnownRoute ? HTTP_STATUS.OK : HTTP_STATUS.NOT_FOUND,
+      assets.index,
+    );
   };
 }
 
+/** Creates and configures the frontend Node.js HTTP server instance. */
 export function createAppServer(
   config: ServerConfig,
   assets: AssetStore = loadAssets(config),

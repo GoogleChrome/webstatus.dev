@@ -14,16 +14,23 @@
  * limitations under the License.
  */
 
+/** @fileoverview Shared SPA route manifest for the client and Node server. */
+
+/** Declarative mapping from a URL pathname pattern to a page custom element. */
 export interface AppRoute {
   readonly path: string;
   readonly component: string;
 }
 
+/** Custom element tag rendered when no route in `APP_ROUTES` matches. */
 export const NOT_FOUND_COMPONENT = 'webstatus-notfound-error-page';
 
-// Single declarative route manifest shared by the client router and the
-// frontend HTTP server. Keep paths limited to literal segments and `:param`
-// placeholders so URLPattern (server) and @vaadin/router (client) match identically.
+/**
+ * Single declarative route manifest shared by the client router and the
+ * frontend HTTP server. Keep paths limited to literal segments and `:param`
+ * placeholders so `URLPattern` (server) and `@vaadin/router` (client) match
+ * identically.
+ */
 export const APP_ROUTES: readonly AppRoute[] = [
   {
     path: '/',

@@ -14,29 +14,45 @@
  * limitations under the License.
  */
 
+/**
+ * @fileoverview Environment variable schema, startup validation, and immutable
+ * server configuration for the frontend HTTP server.
+ */
+
 import {type AppSettings} from '../common/app-settings.js';
 
 export const DEFAULT_HOST = '0.0.0.0';
 export const DEFAULT_PORT = 5555;
 export const DEFAULT_STATIC_DIR = '/app/static';
 
-// Keep idle connections open longer than upstream proxy/load-balancer idle
-// timeouts so the origin does not close an idle socket out from under a
-// forwarded request. Leave headersTimeout at Node's 60s default.
+/**
+ * Keep idle connections open longer than upstream proxy/load-balancer idle
+ * timeouts so the origin does not close an idle socket out from under a
+ * forwarded request. `headersTimeout` remains at Node's 60s default.
+ */
 export const KEEP_ALIVE_TIMEOUT_MS = 620_000;
 
+/** Security response headers attached to every HTTP response. */
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
 };
 
+const MIN_PORT = 0;
+const MAX_PORT = 65535;
+const PORT_PATTERN = /^\d+$/;
+const GA_MEASUREMENT_ID_PATTERN = /^G-[A-Z0-9]+$/;
+const ALLOWED_URL_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:']);
+
+/** Specification for a required string environment variable. */
 export interface RequiredStringEnvVar {
   readonly name: string;
   readonly required: true;
   readonly parse?: (raw: string, name: string) => string;
 }
 
+/** Specification for an optional string environment variable with a default. */
 export interface OptionalStringEnvVar {
   readonly name: string;
   readonly required: false;
@@ -44,12 +60,14 @@ export interface OptionalStringEnvVar {
   readonly parse?: (raw: string, name: string) => string;
 }
 
+/** Specification for a required non-string environment variable. */
 export interface RequiredParsedEnvVar<T> {
   readonly name: string;
   readonly required: true;
   readonly parse: (raw: string, name: string) => T;
 }
 
+/** Specification for an optional non-string environment variable. */
 export interface OptionalParsedEnvVar<T> {
   readonly name: string;
   readonly required: false;
@@ -62,14 +80,12 @@ export type ParsedEnvVarSpec<T> =
   RequiredParsedEnvVar<T> | OptionalParsedEnvVar<T>;
 export type EnvVarSpec = StringEnvVarSpec | ParsedEnvVarSpec<number>;
 
-const GA_MEASUREMENT_ID_PATTERN = /^G-[A-Z0-9]+$/;
-
 function parsePort(rawPort: string, envName: string): number {
-  if (!/^\d+$/.test(rawPort)) {
+  if (!PORT_PATTERN.test(rawPort)) {
     throw new Error(`Invalid ${envName} value: "${rawPort}"`);
   }
   const port = Number(rawPort);
-  if (!Number.isSafeInteger(port) || port < 0 || port > 65535) {
+  if (!Number.isSafeInteger(port) || port < MIN_PORT || port > MAX_PORT) {
     throw new Error(`Out-of-range ${envName} value: "${rawPort}"`);
   }
   return port;
@@ -82,7 +98,7 @@ function validateHttpUrl(rawUrl: string, envName: string): string {
   } catch {
     throw new Error(`Invalid URL for ${envName}: "${rawUrl}"`);
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  if (!ALLOWED_URL_PROTOCOLS.has(parsed.protocol)) {
     throw new Error(
       `Unsupported protocol for ${envName}: "${parsed.protocol}" (expected http: or https:)`,
     );
@@ -99,6 +115,10 @@ function validateGoogleAnalyticsId(rawId: string, envName: string): string {
   return rawId;
 }
 
+/**
+ * Declarative registry of all environment variables read by the server,
+ * including requiredness, defaults, and parsers.
+ */
 export const ENV_VARS = {
   PORT: {
     name: 'PORT',
@@ -147,6 +167,7 @@ export const ENV_VARS = {
   },
 } as const satisfies Record<string, EnvVarSpec>;
 
+/** Validated, immutable runtime configuration for the frontend server. */
 export interface ServerConfig {
   readonly host: string;
   readonly port: number;
@@ -179,6 +200,11 @@ function resolveEnvVar<T>(
   return spec.parse ? spec.parse(raw, spec.name) : raw;
 }
 
+/**
+ * Validates and parses the process environment into a `ServerConfig`.
+ * Fails fast if any required variable is missing, malformed, or if neither
+ * Firebase Auth emulator URL nor tenant ID is configured.
+ */
 export function loadServerConfig(env: EnvMap): ServerConfig {
   const missing = Object.values(ENV_VARS)
     .filter(spec => spec.required && readTrimmed(env, spec.name) === '')
@@ -198,11 +224,12 @@ export function loadServerConfig(env: EnvMap): ServerConfig {
     env,
     ENV_VARS.FIREBASE_APP_AUTH_DOMAIN,
   );
-  const emulatorURL = resolveEnvVar(env, ENV_VARS.FIREBASE_AUTH_EMULATOR_URL);
-  const tenantID = resolveEnvVar(env, ENV_VARS.FIREBASE_AUTH_TENANT_ID);
+  const emulatorUrl = resolveEnvVar(env, ENV_VARS.FIREBASE_AUTH_EMULATOR_URL);
+  const tenantId = resolveEnvVar(env, ENV_VARS.FIREBASE_AUTH_TENANT_ID);
   const kRevision = resolveEnvVar(env, ENV_VARS.K_REVISION);
 
-  if (emulatorURL === '' && tenantID === '') {
+  // Local dev uses the Firebase Auth emulator while Cloud Run uses a tenant ID.
+  if (emulatorUrl === '' && tenantId === '') {
     throw new Error(
       `At least one of ${ENV_VARS.FIREBASE_AUTH_EMULATOR_URL.name} or ${ENV_VARS.FIREBASE_AUTH_TENANT_ID.name} must be set`,
     );
@@ -223,8 +250,8 @@ export function loadServerConfig(env: EnvMap): ServerConfig {
           authDomain: firebaseAuthDomain,
         },
         auth: {
-          emulatorURL,
-          tenantID,
+          emulatorURL: emulatorUrl,
+          tenantID: tenantId,
         },
       },
     },

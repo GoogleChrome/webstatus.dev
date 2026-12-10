@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+/** @fileoverview Process entrypoint for the frontend HTTP server. */
+
 import {loadServerConfig} from './config.js';
 import {createAppServer} from './server.js';
 

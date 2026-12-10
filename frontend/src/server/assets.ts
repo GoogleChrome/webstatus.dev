@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+/**
+ * @fileoverview Boot-time static asset loader, MIME registry, weak ETag
+ * computation, and pre-compression cache.
+ */
+
 import {createHash} from 'node:crypto';
 import {readdirSync, readFileSync} from 'node:fs';
 import {extname, join} from 'node:path';
@@ -27,7 +32,14 @@ export const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 export const HTML_CACHE_CONTROL = 'no-cache';
 export const STATIC_ASSET_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
 export const NOT_FOUND_CACHE_CONTROL = 'no-store';
+export const WEAK_ETAG_PREFIX = 'W/';
 
+const ETAG_HASH_ALGORITHM = 'sha256';
+// 22 base64url chars encode 132 bits of SHA-256, giving negligible collision
+// risk while keeping the ETag header compact.
+const ETAG_DIGEST_LENGTH = 22;
+
+/** Mapping from lowercase file extension to HTTP `Content-Type` value. */
 export const MIME_TYPES: Readonly<Record<string, string>> = {
   '.html': HTML_CONTENT_TYPE,
   '.js': 'application/javascript; charset=utf-8',
@@ -47,8 +59,10 @@ export const MIME_TYPES: Readonly<Record<string, string>> = {
   '.xml': 'application/xml; charset=utf-8',
 };
 
-// Matches the compressible asset types served by the frontend (including PNG
-// icons asserted by E2E compression checks).
+/**
+ * File extensions pre-compressed with gzip at startup (including PNG icons
+ * asserted by E2E compression checks).
+ */
 export const COMPRESSIBLE_EXTENSIONS: ReadonlySet<string> = new Set([
   '.html',
   '.js',
@@ -62,6 +76,7 @@ export const COMPRESSIBLE_EXTENSIONS: ReadonlySet<string> = new Set([
   '.xml',
 ]);
 
+/** Immutable in-memory representation of a served asset. */
 export interface CachedAsset {
   readonly body: Buffer;
   readonly gzip?: Buffer;
@@ -70,16 +85,24 @@ export interface CachedAsset {
   readonly cacheControl: string;
 }
 
+/** Pre-loaded SPA HTML shell and static file map keyed by URL pathname. */
 export interface AssetStore {
   readonly index: CachedAsset;
   readonly files: ReadonlyMap<string, CachedAsset>;
 }
 
+/**
+ * Computes an RFC 9110 weak ETag from uncompressed bytes so the same validator
+ * applies across both gzip and identity representations.
+ */
 function computeWeakEtag(body: Buffer): string {
-  const digest = createHash('sha256').update(body).digest('base64url');
-  return `W/"${digest.slice(0, 22)}"`;
+  const digest = createHash(ETAG_HASH_ALGORITHM)
+    .update(body)
+    .digest('base64url');
+  return `${WEAK_ETAG_PREFIX}"${digest.slice(0, ETAG_DIGEST_LENGTH)}"`;
 }
 
+/** Creates an immutable `CachedAsset` with content-hash ETag and optional gzip. */
 export function createCachedAsset(
   body: Buffer,
   contentType: string,
@@ -112,6 +135,7 @@ function collectStaticFiles(
       collectStaticFiles(fullPath, files, urlPath);
       continue;
     }
+    // Intentionally skip symlinks and special files to avoid escaping rootDir.
     if (!entry.isFile()) {
       continue;
     }
@@ -130,6 +154,7 @@ function collectStaticFiles(
   }
 }
 
+/** Loads static files from `config.staticDir` and renders the SPA HTML shell. */
 export function loadAssets(config: ServerConfig): AssetStore {
   const files = new Map<string, CachedAsset>();
   collectStaticFiles(config.staticDir, files);
