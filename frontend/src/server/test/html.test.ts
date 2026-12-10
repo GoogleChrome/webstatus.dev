@@ -21,7 +21,6 @@ import {
   DEFAULT_HOST,
   DEFAULT_PORT,
   DEFAULT_STATIC_DIR,
-  HEADERS_TIMEOUT_MS,
   KEEP_ALIVE_TIMEOUT_MS,
   type ServerConfig,
 } from '../config.js';
@@ -33,7 +32,6 @@ function makeConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
     port: DEFAULT_PORT,
     staticDir: DEFAULT_STATIC_DIR,
     keepAliveTimeoutMs: KEEP_ALIVE_TIMEOUT_MS,
-    headersTimeoutMs: HEADERS_TIMEOUT_MS,
     version: 'bG9jYWw',
     googleAnalyticsId: 'G-TEST1234',
     appSettings: {

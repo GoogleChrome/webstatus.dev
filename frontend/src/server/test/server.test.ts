@@ -35,7 +35,6 @@ import {
 } from '../assets.js';
 import {
   ENV_VARS,
-  HEADERS_TIMEOUT_MS,
   KEEP_ALIVE_TIMEOUT_MS,
   SECURITY_HEADERS,
   loadServerConfig,
@@ -133,16 +132,27 @@ describe('frontend HTTP server', () => {
     rmSync(staticDir, {recursive: true, force: true});
   });
 
-  it('configures keepAliveTimeout and headersTimeout above GCP LB idle timeout', () => {
+  it('configures keepAliveTimeout above upstream idle timeouts while keeping default headersTimeout', () => {
     assert.equal(server.keepAliveTimeout, KEEP_ALIVE_TIMEOUT_MS);
-    assert.equal(server.headersTimeout, HEADERS_TIMEOUT_MS);
+    assert.equal(server.headersTimeout, 60_000);
     assert.ok(server.keepAliveTimeout > 600_000);
-    assert.ok(server.headersTimeout > server.keepAliveTimeout);
+  });
+
+  it('keeps APP_ROUTES restricted to literal segments and :param placeholders', () => {
+    const allowedPattern =
+      /^\/(?:(?:[a-z0-9-]+|:[A-Za-z][A-Za-z0-9_]*)(?:\/(?:[a-z0-9-]+|:[A-Za-z][A-Za-z0-9_]*))*)?$/;
+    for (const route of APP_ROUTES) {
+      assert.match(
+        route.path,
+        allowedPattern,
+        `Route "${route.path}" must only use literal segments and :param placeholders`,
+      );
+    }
   });
 
   it('serves HTTP 200 with HTML shell for every route declared in APP_ROUTES', async () => {
     const samplePaths = APP_ROUTES.map(route =>
-      route.path.replace(':featureId', 'grid'),
+      route.path.replace(/:[^/]+/g, 'sample'),
     );
 
     for (const path of samplePaths) {
@@ -236,6 +246,52 @@ describe('frontend HTTP server', () => {
     assert.ok(mismatch.body.length > 0);
   });
 
+  it('returns 304 Not Modified when If-None-Match matches an SPA HTML route ETag', async () => {
+    const initial = await sendRequest(port, '/', {
+      headers: {'Accept-Encoding': 'gzip'},
+    });
+    const etag = initial.headers['etag'];
+    assert.ok(etag, 'Expected ETag header on SPA route');
+
+    const cached = await sendRequest(port, '/stats', {
+      headers: {'If-None-Match': etag, 'Accept-Encoding': 'gzip'},
+    });
+    assert.equal(cached.statusCode, 304);
+    assert.equal(cached.body.length, 0);
+    assert.equal(cached.headers['etag'], etag);
+    assert.equal(cached.headers['cache-control'], HTML_CACHE_CONTROL);
+    assert.equal(cached.headers['vary'], 'Accept-Encoding');
+    assertSecurityHeaders(cached.headers);
+  });
+
+  it('handles repeated slashes, scheme-relative paths, backslashes, and absolute-form targets safely', async () => {
+    // Leading // must not be parsed as a scheme-relative host (e.g. //stats -> /).
+    for (const validPath of [
+      '//stats',
+      '//features/grid',
+      '/features//grid',
+      '//public/js/index.js',
+      'http://webstatus.dev/stats',
+    ]) {
+      const res = await sendRequest(port, validPath, {
+        headers: {'Accept-Encoding': 'identity'},
+      });
+      assert.equal(res.statusCode, 200, `Expected 200 for ${validPath}`);
+    }
+
+    for (const invalidPath of [
+      '//bad_url',
+      '//evil.com/stats',
+      '/.//evil.com',
+      '/\\\\evil.com',
+    ]) {
+      const res = await sendRequest(port, invalidPath, {
+        headers: {'Accept-Encoding': 'identity'},
+      });
+      assert.equal(res.statusCode, 404, `Expected 404 for ${invalidPath}`);
+    }
+  });
+
   it('respects Accept-Encoding: gzip;q=0 by sending uncompressed body', async () => {
     const res = await sendRequest(port, '/public/js/index.js', {
       headers: {'Accept-Encoding': 'gzip;q=0'},
@@ -299,16 +355,41 @@ describe('frontend HTTP server', () => {
     assert.equal(stagingRes.statusCode, 200);
   });
 
-  it('supports HEAD requests and rejects non-GET/HEAD methods with 405', async () => {
-    const headRes = await sendRequest(port, '/public/js/index.js', {
+  it('supports HEAD requests on static, SPA, and 404 routes and rejects non-GET/HEAD methods with 405', async () => {
+    const staticHead = await sendRequest(port, '/public/js/index.js', {
       method: 'HEAD',
       headers: {'Accept-Encoding': 'gzip'},
     });
-    assert.equal(headRes.statusCode, 200);
-    assert.equal(headRes.body.length, 0);
-    assert.equal(headRes.headers['content-encoding'], 'gzip');
-    assert.ok(Number(headRes.headers['content-length']) > 0);
-    assertSecurityHeaders(headRes.headers);
+    assert.equal(staticHead.statusCode, 200);
+    assert.equal(staticHead.body.length, 0);
+    assert.equal(staticHead.headers['content-encoding'], 'gzip');
+    assert.ok(Number(staticHead.headers['content-length']) > 0);
+    assertSecurityHeaders(staticHead.headers);
+
+    const spaHead = await sendRequest(port, '/stats', {
+      method: 'HEAD',
+      headers: {'Accept-Encoding': 'gzip'},
+    });
+    assert.equal(spaHead.statusCode, 200);
+    assert.equal(spaHead.body.length, 0);
+    assert.equal(spaHead.headers['content-encoding'], 'gzip');
+    assert.equal(spaHead.headers['cache-control'], HTML_CACHE_CONTROL);
+    assert.ok(Number(spaHead.headers['content-length']) > 0);
+    assertSecurityHeaders(spaHead.headers);
+
+    const notFoundHead = await sendRequest(port, '/bad_url', {
+      method: 'HEAD',
+      headers: {'Accept-Encoding': 'identity'},
+    });
+    assert.equal(notFoundHead.statusCode, 404);
+    assert.equal(notFoundHead.body.length, 0);
+    assert.equal(
+      notFoundHead.headers['cache-control'],
+      NOT_FOUND_CACHE_CONTROL,
+    );
+    assert.equal(notFoundHead.headers['etag'], undefined);
+    assert.ok(Number(notFoundHead.headers['content-length']) > 0);
+    assertSecurityHeaders(notFoundHead.headers);
 
     const postRes = await sendRequest(port, '/', {method: 'POST'});
     assert.equal(postRes.statusCode, 405);

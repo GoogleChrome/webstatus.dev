@@ -17,8 +17,16 @@
 import {loadServerConfig} from './config.js';
 import {createAppServer} from './server.js';
 
+// Stay inside Cloud Run's 10s grace period before SIGKILL.
+const SHUTDOWN_TIMEOUT_MS = 8_000;
+
 const config = loadServerConfig(process.env);
 const server = createAppServer(config);
+
+server.on('error', err => {
+  console.error('Frontend server error:', err);
+  process.exit(1);
+});
 
 server.listen(config.port, config.host, () => {
   console.log(
@@ -26,9 +34,24 @@ server.listen(config.port, config.host, () => {
   );
 });
 
+let shuttingDown = false;
+
 function shutdown(signal: NodeJS.Signals): void {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
   console.log(`Received ${signal}; shutting down frontend server.`);
+
+  const forceExitTimer = setTimeout(() => {
+    console.warn('Forcing shutdown of remaining open connections.');
+    server.closeAllConnections();
+    process.exit(0);
+  }, SHUTDOWN_TIMEOUT_MS);
+  forceExitTimer.unref();
+
   server.close(() => {
+    clearTimeout(forceExitTimer);
     process.exit(0);
   });
 }

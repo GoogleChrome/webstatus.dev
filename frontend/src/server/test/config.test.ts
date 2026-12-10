@@ -21,7 +21,6 @@ import {
   DEFAULT_PORT,
   DEFAULT_STATIC_DIR,
   ENV_VARS,
-  HEADERS_TIMEOUT_MS,
   KEEP_ALIVE_TIMEOUT_MS,
   loadServerConfig,
 } from '../config.js';
@@ -49,7 +48,6 @@ describe('loadServerConfig', () => {
     assert.equal(config.port, DEFAULT_PORT);
     assert.equal(config.staticDir, DEFAULT_STATIC_DIR);
     assert.equal(config.keepAliveTimeoutMs, KEEP_ALIVE_TIMEOUT_MS);
-    assert.equal(config.headersTimeoutMs, HEADERS_TIMEOUT_MS);
     assert.equal(
       config.version,
       Buffer.from('prod-frontend-00042-xyz', 'utf8').toString('base64url'),

@@ -20,10 +20,10 @@ export const DEFAULT_HOST = '0.0.0.0';
 export const DEFAULT_PORT = 5555;
 export const DEFAULT_STATIC_DIR = '/app/static';
 
-// Exceed the Google Cloud External HTTP(S) Load Balancer 600s idle keep-alive
-// timeout so the origin never closes an idle socket out from under the proxy.
+// Keep idle connections open longer than upstream proxy/load-balancer idle
+// timeouts so the origin does not close an idle socket out from under a
+// forwarded request. Leave headersTimeout at Node's 60s default.
 export const KEEP_ALIVE_TIMEOUT_MS = 620_000;
-export const HEADERS_TIMEOUT_MS = 621_000;
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
@@ -152,7 +152,6 @@ export interface ServerConfig {
   readonly port: number;
   readonly staticDir: string;
   readonly keepAliveTimeoutMs: number;
-  readonly headersTimeoutMs: number;
   readonly version: string;
   readonly googleAnalyticsId: string;
   readonly appSettings: AppSettings;
@@ -214,7 +213,6 @@ export function loadServerConfig(env: EnvMap): ServerConfig {
     port,
     staticDir,
     keepAliveTimeoutMs: KEEP_ALIVE_TIMEOUT_MS,
-    headersTimeoutMs: HEADERS_TIMEOUT_MS,
     version: Buffer.from(kRevision, 'utf8').toString('base64url'),
     googleAnalyticsId,
     appSettings: {

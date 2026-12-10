@@ -29,6 +29,9 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY ${service_dir}/ /work/${service_dir}/
 RUN npm run postinstall || true
 RUN npm run build
+# Ensure built files and directories are readable by the nonroot runtime user
+# regardless of the host checkout umask.
+RUN chmod -R a+rX dist
 
 FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:856db4bb580bcae43603aeba041fb63ed778add6d65a48a09dcdf6005a271b2c AS static
 

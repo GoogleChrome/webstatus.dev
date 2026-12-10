@@ -33,7 +33,24 @@ import {SECURITY_HEADERS, type ServerConfig} from './config.js';
 
 const ALLOWED_METHODS = 'GET, HEAD';
 const WWW_HOST_PATTERN = /^www\.(.+)$/i;
+const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\//i;
 const DEFAULT_BASE_URL = 'http://localhost';
+
+function parseRequestUrl(rawUrl: string): URL | undefined {
+  try {
+    const input = ABSOLUTE_HTTP_URL_PATTERN.test(rawUrl)
+      ? rawUrl
+      : `${DEFAULT_BASE_URL}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
+    const parsed = new URL(input, DEFAULT_BASE_URL);
+    // Collapse repeated slashes (matching Nginx's default merge_slashes on) so
+    // paths like //stats or /features//grid resolve consistently and pathname
+    // can never begin with "//".
+    parsed.pathname = parsed.pathname.replace(/\/{2,}/g, '/');
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
 
 export function createRouteMatchers(
   routes: readonly AppRoute[],
@@ -145,10 +162,8 @@ export function createRequestHandler(
       return;
     }
 
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(req.url ?? '/', DEFAULT_BASE_URL);
-    } catch {
+    const parsedUrl = parseRequestUrl(req.url ?? '/');
+    if (parsedUrl === undefined) {
       res.writeHead(400, SECURITY_HEADERS);
       res.end('Bad Request');
       return;
@@ -191,6 +206,5 @@ export function createAppServer(
   const handler = createRequestHandler(assets);
   const server = createServer(handler);
   server.keepAliveTimeout = config.keepAliveTimeoutMs;
-  server.headersTimeout = config.headersTimeoutMs;
   return server;
 }

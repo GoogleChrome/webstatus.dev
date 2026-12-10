@@ -17,7 +17,7 @@
 import {createHash} from 'node:crypto';
 import {readdirSync, readFileSync} from 'node:fs';
 import {extname, join} from 'node:path';
-import {gzipSync} from 'node:zlib';
+import {constants as zlibConstants, gzipSync} from 'node:zlib';
 
 import {type ServerConfig} from './config.js';
 import {renderAppHtml} from './html.js';
@@ -92,7 +92,7 @@ export function createCachedAsset(
   }
   return {
     body,
-    gzip: gzipSync(body),
+    gzip: gzipSync(body, {level: zlibConstants.Z_BEST_COMPRESSION}),
     contentType,
     etag,
     cacheControl,
