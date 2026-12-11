@@ -353,6 +353,17 @@ describe('frontend HTTP server', () => {
       },
     });
     assert.equal(stagingRes.statusCode, 200);
+
+    // Malformed www. Host headers must not produce a 301 redirect.
+    for (const badHost of [
+      'www.evil.com\\x',
+      'www.evil.com?x',
+      'www.evil.com/path',
+    ]) {
+      const res = await sendRequest(port, '/', {headers: {Host: badHost}});
+      assert.equal(res.statusCode, 200, `Expected no redirect for ${badHost}`);
+      assert.equal(res.headers['location'], undefined);
+    }
   });
 
   it('supports HEAD requests on static, SPA, and 404 routes and rejects non-GET/HEAD methods with 405', async () => {

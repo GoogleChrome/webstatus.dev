@@ -368,7 +368,7 @@ flowchart TD
         direction TB
 
         subgraph Live_Services ["Skaffold Live Services"]
-            FE["Frontend (Lit/Nginx)"]
+            FE["Frontend (Lit/Node.js)"]
             BE["Backend API (Go)"]
         end
 

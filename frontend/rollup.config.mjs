@@ -69,6 +69,14 @@ export default [
   {
     input: 'build/server/index.js',
     external: id => id.startsWith('node:'),
+    onwarn(warning, warn) {
+      // Distroless runtime ships no node_modules; fail the build if a bare
+      // third-party import is left unresolved in the server bundle.
+      if (warning.code === 'UNRESOLVED_IMPORT') {
+        throw new Error(warning.message);
+      }
+      warn(warning);
+    },
     output: {
       file: 'dist/server/index.mjs',
       format: 'es',
