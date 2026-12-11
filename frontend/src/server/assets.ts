@@ -15,7 +15,7 @@
  */
 
 /**
- * @fileoverview Boot-time static asset loader, MIME registry, weak ETag
+ * @fileoverview Boot-time static asset loader, asset type registry, weak ETag
  * computation, and pre-compression cache.
  */
 
@@ -27,7 +27,6 @@ import {constants as zlibConstants, gzipSync} from 'node:zlib';
 import {type ServerConfig} from './config.js';
 import {renderAppHtml} from './html.js';
 
-export const DEFAULT_CONTENT_TYPE = 'application/octet-stream';
 export const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 export const HTML_CACHE_CONTROL = 'no-cache';
 export const STATIC_ASSET_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
@@ -39,41 +38,32 @@ const ETAG_HASH_ALGORITHM = 'sha256';
 // risk while keeping the ETag header compact.
 const ETAG_DIGEST_LENGTH = 22;
 
-/** Mapping from lowercase file extension to HTTP `Content-Type` value. */
-export const MIME_TYPES: Readonly<Record<string, string>> = {
-  '.html': HTML_CONTENT_TYPE,
-  '.js': 'application/javascript; charset=utf-8',
-  '.mjs': 'application/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.json': 'application/json; charset=utf-8',
-  '.map': 'application/json; charset=utf-8',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.txt': 'text/plain; charset=utf-8',
-  '.xml': 'application/xml; charset=utf-8',
-};
+/** Content type and pre-compression policy for a served static extension. */
+export interface AssetType {
+  readonly contentType: string;
+  readonly compressible: boolean;
+}
 
 /**
- * File extensions pre-compressed with gzip at startup (including PNG icons
- * asserted by E2E compression checks).
+ * Supported static asset extensions mapped to Content-Type and pre-compression
+ * policy. Files in `STATIC_DIR` with unlisted extensions fail fast at startup
+ * rather than silently falling back to `application/octet-stream`.
+ *
+ * Note: `.png` is marked compressible to satisfy E2E gzip checks on `/public/*`
+ * assets (including icons).
  */
-export const COMPRESSIBLE_EXTENSIONS: ReadonlySet<string> = new Set([
-  '.html',
-  '.js',
-  '.mjs',
-  '.css',
-  '.svg',
-  '.png',
-  '.json',
-  '.map',
-  '.txt',
-  '.xml',
+export const ASSET_TYPES: ReadonlyMap<string, AssetType> = new Map([
+  [
+    '.js',
+    {contentType: 'application/javascript; charset=utf-8', compressible: true},
+  ],
+  ['.css', {contentType: 'text/css; charset=utf-8', compressible: true}],
+  ['.svg', {contentType: 'image/svg+xml', compressible: true}],
+  ['.png', {contentType: 'image/png', compressible: true}],
+  [
+    '.map',
+    {contentType: 'application/json; charset=utf-8', compressible: true},
+  ],
 ]);
 
 /** Immutable in-memory representation of a served asset. */
@@ -140,14 +130,21 @@ function collectStaticFiles(
       continue;
     }
     const ext = extname(entry.name).toLowerCase();
-    const contentType = MIME_TYPES[ext] ?? DEFAULT_CONTENT_TYPE;
+    const assetType = ASSET_TYPES.get(ext);
+    if (assetType === undefined) {
+      const extLabel = ext || '(none)';
+      throw new Error(
+        `Unsupported static asset extension "${extLabel}" for "${urlPath}". ` +
+          'Register it in ASSET_TYPES (frontend/src/server/assets.ts).',
+      );
+    }
     const body = readFileSync(fullPath);
     files.set(
       urlPath,
       createCachedAsset(
         body,
-        contentType,
-        COMPRESSIBLE_EXTENSIONS.has(ext),
+        assetType.contentType,
+        assetType.compressible,
         STATIC_ASSET_CACHE_CONTROL,
       ),
     );
