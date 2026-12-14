@@ -5,7 +5,7 @@ go 1.26.4
 require (
 	cloud.google.com/go/datastore v1.28.1
 	cloud.google.com/go/pubsub/v2 v2.9.0
-	cloud.google.com/go/spanner v1.96.1
+	cloud.google.com/go/spanner v1.96.2
 	cloud.google.com/go/storage v1.71.0
 	firebase.google.com/go/v4 v4.23.0
 	github.com/GoogleChrome/webstatus.dev/lib/gen v0.0.0-20260715085327-f8709240bafb
@@ -16,7 +16,7 @@ require (
 	github.com/deckarep/golang-set v1.8.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/go-github/v79 v79.0.0
-	github.com/oapi-codegen/runtime v1.9.0
+	github.com/oapi-codegen/runtime v1.9.1
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/valkey-io/valkey-go v1.0.80
