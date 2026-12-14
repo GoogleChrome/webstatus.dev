@@ -74,7 +74,7 @@ const GZIP_DISABLED_PATTERN = /(?:^|,)\s*gzip\s*;\s*q=0(?:\.0*)?\s*(?:,|$)/i;
 
 /**
  * Parses a raw HTTP request target safely against a fixed local origin and
- * collapses repeated slashes (matching Nginx's default `merge_slashes on`).
+ * collapses repeated slashes so paths normalize cleanly for route matching.
  */
 export function parseRequestUrl(rawUrl: string): URL | undefined {
   try {
@@ -93,7 +93,11 @@ export function parseRequestUrl(rawUrl: string): URL | undefined {
   }
 }
 
-/** Resolves the client-facing scheme from `X-Forwarded-Proto`. */
+/**
+ * Resolves the client-facing scheme from `X-Forwarded-Proto`. Cloud Run
+ * terminates TLS upstream, so internal requests arrive over HTTP and need this
+ * header to preserve `https://` on redirects.
+ */
 export function resolveForwardedProto(
   headers: IncomingHttpHeaders,
 ): 'http' | 'https' {
@@ -158,6 +162,8 @@ export function writeAssetResponse(
     ? NOT_FOUND_CACHE_CONTROL
     : asset.cacheControl;
 
+  // Never emit ETag or 304 for 404 responses so missing paths cannot be cached
+  // as stale errors if a new route is deployed later.
   if (
     statusCode === HTTP_STATUS.OK &&
     matchesIfNoneMatch(req.headers, asset.etag)
@@ -188,6 +194,8 @@ export function writeAssetResponse(
   if (!isNotFound) {
     headers[HTTP_HEADERS.ETAG] = asset.etag;
   }
+  // Always include Vary on compressible assets (even uncompressed 200/304) so
+  // shared caches key compressed and identity variants separately.
   if (asset.gzip !== undefined) {
     headers[HTTP_HEADERS.VARY] = VARY_ACCEPT_ENCODING;
   }

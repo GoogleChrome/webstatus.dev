@@ -32,7 +32,7 @@ server.on('error', err => {
 
 server.listen(config.port, config.host, () => {
   console.log(
-    `Frontend server listening on http://${config.host}:${config.port}`,
+    `Frontend server listening on http://${config.host}:${config.port} (version=${config.version})`,
   );
 });
 
@@ -50,6 +50,8 @@ function shutdown(signal: NodeJS.Signals): void {
     server.closeAllConnections();
     process.exit(0);
   }, SHUTDOWN_TIMEOUT_MS);
+  // Unref so the fallback timer does not keep the process alive if connections
+  // drain cleanly before the timeout.
   forceExitTimer.unref();
 
   server.close(() => {

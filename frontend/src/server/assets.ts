@@ -28,6 +28,9 @@ import {type ServerConfig} from './config.js';
 import {renderAppHtml} from './html.js';
 
 export const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
+// Filenames under /public/ are not content-hashed yet, so HTML and static
+// assets require revalidation (served cheaply via weak ETag / 304) to ensure
+// deploys take effect immediately; 404 responses are never cached.
 export const HTML_CACHE_CONTROL = 'no-cache';
 export const STATIC_ASSET_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
 export const NOT_FOUND_CACHE_CONTROL = 'no-store';

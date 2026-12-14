@@ -26,9 +26,10 @@ export const DEFAULT_PORT = 5555;
 export const DEFAULT_STATIC_DIR = '/app/static';
 
 /**
- * Keep idle connections open longer than upstream proxy/load-balancer idle
- * timeouts so the origin does not close an idle socket out from under a
- * forwarded request. `headersTimeout` remains at Node's 60s default.
+ * Keep idle connections open longer than GCP External HTTP(S) Load Balancer's
+ * 600s idle keep-alive timeout so the origin does not close an idle socket out
+ * from under a forwarded request. `headersTimeout` is intentionally left at
+ * Node's 60s default so slow-header clients cannot hold sockets open.
  */
 export const KEEP_ALIVE_TIMEOUT_MS = 620_000;
 
@@ -240,6 +241,8 @@ export function loadServerConfig(env: EnvMap): ServerConfig {
     port,
     staticDir,
     keepAliveTimeoutMs: KEEP_ALIVE_TIMEOUT_MS,
+    // Encode K_REVISION as URL-safe base64url for `/public/js/index.js?v=...`
+    // cache busting without exposing raw Cloud Run revision names in HTML.
     version: Buffer.from(kRevision, 'utf8').toString('base64url'),
     googleAnalyticsId,
     appSettings: {
