@@ -144,13 +144,14 @@ describe('loadAssets', () => {
     });
   });
 
-  it('skips symlinks inside STATIC_DIR', () => {
+  it('skips symlinks and hidden dotfiles inside STATIC_DIR', () => {
     withTempDir(dir => {
       const externalFile = join(dir, 'secret.txt');
       const staticDir = join(dir, 'static');
-      mkdirSync(join(staticDir, 'public'), {recursive: true});
+      mkdirSync(join(staticDir, 'public', 'img'), {recursive: true});
       writeFileSync(externalFile, 'secret');
       symlinkSync(externalFile, join(staticDir, 'public', 'leak.js'));
+      writeFileSync(join(staticDir, 'public', 'img', '.DS_Store'), 'junk');
 
       const store = loadAssets(createConfig(staticDir));
       assert.equal(store.files.size, 0);

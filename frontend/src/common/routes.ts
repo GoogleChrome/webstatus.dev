@@ -28,8 +28,9 @@ export const NOT_FOUND_COMPONENT = 'webstatus-notfound-error-page';
 /**
  * Single declarative route manifest shared by the client router and the
  * frontend HTTP server. Keep paths limited to literal segments and `:param`
- * placeholders so `URLPattern` (server) and `@vaadin/router` (client) match
- * identically.
+ * placeholders so `URLPattern` (server) and `@vaadin/router` (client) stay
+ * syntax-compatible (note: `@vaadin/router` is looser on trailing slashes and
+ * case than `URLPattern`).
  */
 export const APP_ROUTES: readonly AppRoute[] = [
   {

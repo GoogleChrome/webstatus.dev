@@ -46,7 +46,7 @@ The Node.js version must be kept in sync across:
 2. `.devcontainer/Dockerfile` (`FROM mcr.microsoft.com/devcontainers/typescript-node:X-22`)
 3. `.github/workflows/ci.yml` (`NODE_VERSION` environment variable)
 4. `.github/workflows/devcontainer.yml` (`NODE_VERSION` environment variable)
-5. `images/nodejs_service.Dockerfile` (`FROM node:X.Y.Z-alpine...`)
+5. `images/nodejs_service.Dockerfile` (`FROM node:X.Y.Z-alpine...` and `FROM gcr.io/distroless/nodejs<X>-debian13:nonroot`)
 
 After updating, run `make node-update` and test the frontend build.
 

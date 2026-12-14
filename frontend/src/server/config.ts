@@ -26,10 +26,11 @@ export const DEFAULT_PORT = 5555;
 export const DEFAULT_STATIC_DIR = '/app/static';
 
 /**
- * Keep idle connections open longer than GCP External HTTP(S) Load Balancer's
- * 600s idle keep-alive timeout so the origin does not close an idle socket out
- * from under a forwarded request. `headersTimeout` is intentionally left at
- * Node's 60s default so slow-header clients cannot hold sockets open.
+ * Keep idle connections open longer than upstream proxy idle timeouts (such as
+ * Cloud Run's proxy and GCP's 600s load-balancer idle timeout) so the origin
+ * does not close an idle socket out from under a forwarded request.
+ * `headersTimeout` is intentionally left at Node's 60s default so slow-header
+ * clients cannot hold sockets open.
  */
 export const KEEP_ALIVE_TIMEOUT_MS = 620_000;
 

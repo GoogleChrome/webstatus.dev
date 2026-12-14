@@ -122,6 +122,10 @@ function collectStaticFiles(
 ): void {
   const entries = readdirSync(rootDir, {withFileTypes: true});
   for (const entry of entries) {
+    // Skip hidden dotfiles/directories (e.g. .DS_Store) from local build trees.
+    if (entry.name.startsWith('.')) {
+      continue;
+    }
     const fullPath = join(rootDir, entry.name);
     const urlPath = `${urlPrefix}/${entry.name}`;
     if (entry.isDirectory()) {
