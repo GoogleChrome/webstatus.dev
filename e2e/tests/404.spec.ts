@@ -29,6 +29,10 @@ test('Bad URL redirection to 404 page', async ({page}) => {
     `${BASE_URL}/public/junk`,
     // Test for bad URL goes to the not found component
     `${BASE_URL}/bad_url`,
+    // Strict trailing-slash, case, and empty-param parity between server and client
+    `${BASE_URL}/stats/`,
+    `${BASE_URL}/STATS`,
+    `${BASE_URL}/features/`,
     // TODO. Test for bad app urls (e.g. bad feature id)
   ];
 
@@ -78,7 +82,7 @@ test('shows similar features and all buttons when results exist', async ({
   );
 
   // Clicking the search button should redirect to homepage with search
-  await Promise.all([page.waitForNavigation(), similarContainerButton.click()]);
+  await similarContainerButton.click();
   await expect(page).toHaveURL(`${BASE_URL}?q=${query}`);
 });
 

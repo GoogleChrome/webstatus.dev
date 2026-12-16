@@ -88,7 +88,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/server/**/*.ts'],
+    files: ['src/server/**/*.ts', 'src/common/test/**/*.ts'],
     languageOptions: {
       globals: {
         ...globals.node,

@@ -57,7 +57,6 @@ export default /** @type {import("@web/test-runner").TestRunnerConfig} */ ({
     // Have to compile tests
     // Taken from https://github.com/open-wc/create/blob/master/src/generators/testing-wtr-ts/templates/static/web-test-runner.config.mjs
     'build/static/**/test/*.test.js',
-    'build/common/**/test/*.test.js',
   ],
   testRunnerHtml: testFramework => `
   <html lang="en">
