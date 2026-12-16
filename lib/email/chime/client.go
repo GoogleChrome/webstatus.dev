@@ -256,23 +256,21 @@ func (s *Sender) executeRequest(req *http.Request) (*http.Response, []byte, erro
 
 func (s *Sender) handleResponse(ctx context.Context,
 	resp *http.Response, bodyBytes []byte, externalID string) error {
-	bodyStr := string(bodyBytes)
-
 	if resp.StatusCode == http.StatusConflict { // 409
-		return fmt.Errorf("%w: external_id %s: %s", ErrDuplicate, externalID, bodyStr)
+		return fmt.Errorf("%w: external_id %s", ErrDuplicate, externalID)
 	}
 
 	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-		return classifyHTTPClientError(resp.StatusCode, bodyStr)
+		return classifyHTTPClientError(resp.StatusCode)
 	} else if resp.StatusCode >= 500 {
-		return fmt.Errorf("%w: Chime server error (%d): %s", ErrTransient, resp.StatusCode, bodyStr)
+		return fmt.Errorf("%w: Chime server error (%d)", ErrTransient, resp.StatusCode)
 	}
 
 	var responseBody NotifyTargetSyncResponse
 	if err := json.Unmarshal(bodyBytes, &responseBody); err != nil {
 		// Chime accepted it, but response is not what we expected. Log and treat as success.
 		slog.WarnContext(ctx, "Chime call OK, but failed to parse response body",
-			"externalID", externalID, "error", err, "body", bodyStr)
+			"externalID", externalID, "error", err)
 
 		return nil
 	}
@@ -280,17 +278,25 @@ func (s *Sender) handleResponse(ctx context.Context,
 	return classifyChimeOutcome(ctx, externalID, responseBody)
 }
 
-func classifyHTTPClientError(statusCode int, bodyStr string) error {
+func classifyHTTPClientError(statusCode int) error {
 	switch statusCode {
 	case http.StatusBadRequest: // 400
-		return fmt.Errorf("%w: bad request (400): %s", ErrPermanentSystem, bodyStr)
+		return fmt.Errorf("%w: bad request (400)", ErrPermanentSystem)
 	case http.StatusUnauthorized: // 401
-		return fmt.Errorf("%w: unauthorized (401): %s", ErrPermanentSystem, bodyStr)
+		return fmt.Errorf("%w: unauthorized (401)", ErrPermanentSystem)
 	case http.StatusForbidden: // 403
-		return fmt.Errorf("%w: forbidden (403): %s", ErrPermanentSystem, bodyStr)
+		return fmt.Errorf("%w: forbidden (403)", ErrPermanentSystem)
 	default:
-		return fmt.Errorf("%w: client error (%d): %s", ErrPermanentSystem, statusCode, bodyStr)
+		return fmt.Errorf("%w: client error (%d)", ErrPermanentSystem, statusCode)
 	}
+}
+
+func formatOutcomeError(baseErr error, outcome, chimeID string) error {
+	if chimeID != "" {
+		return fmt.Errorf("%w: outcome %s (chime_id=%s)", baseErr, outcome, chimeID)
+	}
+
+	return fmt.Errorf("%w: outcome %s", baseErr, outcome)
 }
 
 func classifyChimeOutcome(ctx context.Context, externalID string, responseBody NotifyTargetSyncResponse) error {
@@ -298,27 +304,27 @@ func classifyChimeOutcome(ctx context.Context, externalID string, responseBody N
 	reason := responseBody.Details.Reason
 	chimeID := responseBody.Identifier
 	slog.DebugContext(ctx, "Chime Response", "externalID", externalID,
-		"chimeID", chimeID, "outcome", outcome, "reason", reason)
+		"chimeID", chimeID, "outcome", outcome)
 
 	switch outcome {
 	case "SENT":
 		return nil // Success
 	case "PREFERENCE_DROPPED", "INVALID_AUTH_SUB_TOKEN_DROPPED":
-		return fmt.Errorf("%w: outcome %s, reason: %s", ErrPermanentUser, outcome, reason)
+		return formatOutcomeError(ErrPermanentUser, outcome, chimeID)
 	case "EXPLICITLY_DROPPED", "MESSAGE_TOO_LARGE_DROPPED", "INVALID_REQUEST_DROPPED":
-		return fmt.Errorf("%w: outcome %s, reason: %s", ErrPermanentSystem, outcome, reason)
+		return formatOutcomeError(ErrPermanentSystem, outcome, chimeID)
 	case "DELIVERY_FAILURE_DROPPED":
 		if isUserCausedDeliveryFailure(reason) {
-			return fmt.Errorf("%w: outcome %s, reason: %s", ErrPermanentUser, outcome, reason)
+			return formatOutcomeError(ErrPermanentUser, outcome, chimeID)
 		} else if isSystemCausedDeliveryFailure(reason) {
-			return fmt.Errorf("%w: outcome %s, reason: %s", ErrPermanentSystem, outcome, reason)
+			return formatOutcomeError(ErrPermanentSystem, outcome, chimeID)
 		}
 
-		return fmt.Errorf("%w: outcome %s, reason: %s", ErrTransient, outcome, reason)
+		return formatOutcomeError(ErrTransient, outcome, chimeID)
 	case "QUOTA_DROPPED":
-		return fmt.Errorf("%w: outcome %s, reason: %s", ErrTransient, outcome, reason)
+		return formatOutcomeError(ErrTransient, outcome, chimeID)
 	default: // Unknown outcome
-		return fmt.Errorf("%w: unknown outcome %s, reason: %s", ErrTransient, outcome, reason)
+		return formatOutcomeError(ErrTransient, "unknown:"+outcome, chimeID)
 	}
 }
 

@@ -15,10 +15,12 @@
 package chime
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -198,5 +200,64 @@ func TestSend(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSend_OmitsRawUpstreamTextFromErrorsAndLogs(t *testing.T) {
+	cases := []struct {
+		name, body, wantInErr string
+		status                int
+		wantErr               error
+	}{
+		{"400 body", "invalid recipient to@example.com", "400", http.StatusBadRequest, ErrPermanentSystem},
+		{"409 body", "duplicate for to@example.com", "id-1", http.StatusConflict, ErrDuplicate},
+		{"503 body", "backend failure for to@example.com", "503", http.StatusServiceUnavailable, ErrTransient},
+		{
+			"bounce reason",
+			`{"identifier":"chime-99","details":{"outcome":"DELIVERY_FAILURE_DROPPED",` +
+				`"reason":"550 no such user <to@example.com>"}}`,
+			"chime-99",
+			http.StatusOK, ErrPermanentUser,
+		},
+		{
+			"invalid json 200",
+			"not json to@example.com",
+			"",
+			http.StatusOK, nil,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var logBuf bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{
+				AddSource: false, Level: slog.LevelDebug, ReplaceAttr: nil,
+			})))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			//nolint:exhaustruct // WONTFIX - external struct.
+			resp := &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}
+			err := newTestSender(&mockHTTPClient{response: resp, err: nil}).Send(
+				context.Background(), "id-1", "to@example.com", "Subj", "<p>Hi</p>")
+			assertChimeErrorAndLog(t, err, tc.wantErr, tc.wantInErr, logBuf.String())
+		})
+	}
+}
+
+func assertChimeErrorAndLog(t *testing.T, err, wantErr error, wantInErr, logged string) {
+	t.Helper()
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("got err %v, want %v", err, wantErr)
+	}
+	if err != nil {
+		if strings.Contains(err.Error(), "to@example.com") {
+			t.Errorf("error leaked raw response text: %v", err)
+		}
+		if wantInErr != "" && !strings.Contains(err.Error(), wantInErr) {
+			t.Errorf("error %q missing expected identifier %q", err.Error(), wantInErr)
+		}
+	}
+	if strings.Contains(logged, "to@example.com") {
+		t.Errorf("log output leaked raw response text: %s", logged)
 	}
 }
