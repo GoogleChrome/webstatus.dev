@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -1063,6 +1064,16 @@ type EmailDeliveryJob struct {
 	Metadata DeliveryMetadata
 }
 
+// LogValue implements slog.LogValuer to redact RecipientEmail PII from structured logs.
+func (j EmailDeliveryJob) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("subscription_id", j.SubscriptionID),
+		slog.String("channel_id", j.ChannelID),
+		slog.String("recipient_email", "[REDACTED]"),
+		slog.String("event_id", j.Metadata.EventID),
+	)
+}
+
 type IncomingEmailDeliveryJob struct {
 	EmailDeliveryJob
 	// The ID from the queued event for this specific email job.
@@ -1070,6 +1081,14 @@ type IncomingEmailDeliveryJob struct {
 	// This is different from the EventID in the Metadata which is for the original event that triggered
 	// the event producer in the very beginning.
 	EmailEventID string
+}
+
+// LogValue redacts RecipientEmail while preserving EmailEventID in structured logs.
+func (j IncomingEmailDeliveryJob) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("email_event_id", j.EmailEventID),
+		slog.Any("job", j.EmailDeliveryJob),
+	)
 }
 
 // WebhookDeliveryJob represents a task to send a webhook.
