@@ -141,14 +141,13 @@ make dev_fake_data
 
 #### Option 3: Load data from api.webstatus.dev
 
-To test with real data from `api.webstatus.dev`, you can replace the `$API_URL` variable
-in `apiUrl` settings property value in the `webstatus-app` component of
-`frontend/src/static/index.html` with the URL "https://api.webstatus.dev" as follows:
+To test with real data from `api.webstatus.dev`, you can point the `API_URL`
+environment variable in `frontend/manifests/pod.yaml` to
+`"https://api.webstatus.dev"`:
 
-```html
-<webstatus-app
-  settings='{"apiUrl": "https://api.webstatus.dev" ...}'
-></webstatus-app>
+```yaml
+- name: API_URL
+  value: https://api.webstatus.dev
 ```
 
 #### Verify the database has data

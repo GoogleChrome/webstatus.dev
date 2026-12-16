@@ -88,6 +88,14 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/server/**/*.ts'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
+  {
     // chai assertion statements will trigger this.
     files: ['**/test/*.test.ts'],
     rules: {

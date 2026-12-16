@@ -16,6 +16,7 @@
 
 import {Router} from '@vaadin/router';
 
+import {APP_ROUTES, NOT_FOUND_COMPONENT} from '../../../common/routes.js';
 import '../components/webstatus-overview-page.js';
 import '../components/webstatus-feature-page.js';
 import '../components/webstatus-stats-page.js';
@@ -28,37 +29,13 @@ import '../components/webstatus-code-subscriptions-page.js';
 export const initRouter = async (element: HTMLElement): Promise<Router> => {
   const router = new Router(element);
   await router.setRoutes([
-    {
-      component: 'webstatus-overview-page',
-      path: '/',
-    },
-    {
-      component: 'webstatus-feature-page',
-      path: '/features/:featureId',
-    },
-    {
-      component: 'webstatus-stats-page',
-      path: '/stats',
-    },
-    {
-      component: 'webstatus-notification-channels-page',
-      path: '/settings/notification-channels',
-    },
-    {
-      component: 'webstatus-subscriptions-page',
-      path: '/settings/subscriptions',
-    },
-    {
-      component: 'webstatus-code-subscriptions-page',
-      path: '/settings/code-subscriptions',
-    },
-    {
-      component: 'webstatus-feature-gone-split-page',
-      path: '/errors-410/feature-gone-split',
-    },
+    ...APP_ROUTES.map(route => ({
+      path: route.path,
+      component: route.component,
+    })),
     {
       path: '(.*)',
-      component: 'webstatus-notfound-error-page',
+      component: NOT_FOUND_COMPONENT,
     },
   ]);
   return router;
