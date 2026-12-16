@@ -22,6 +22,7 @@ import (
 	"flag"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,6 +130,25 @@ func TestSlackSender_Send(t *testing.T) {
 			capturedBody := tt.runTest(t)
 			tt.verifyPayload(t, capturedBody)
 		})
+	}
+}
+
+func TestSlackSender_Send_RedactsWebhookURLOnURLError(t *testing.T) {
+	//nolint:gosec // WONTFIX: synthetic test URL for redaction assertion
+	const testURL = "https://hooks.slack.com/services/T0/B0/SYNTHETIC_VAL"
+	mockHTTP := &mockHTTPClient{
+		doFunc: func(_ *http.Request) (*http.Response, error) {
+			return nil, &url.Error{Op: "Post", URL: testURL, Err: errors.New("connection refused")}
+		},
+	}
+	job := newTestIncomingWebhookDeliveryJob(testURL, workertypes.WebhookTypeSlack, "", []byte(`{"text":"x"}`))
+	sender, err := newSlackSender("https://webstatus.dev", mockHTTP, job)
+	if err != nil {
+		t.Fatalf("newSlackSender: %v", err)
+	}
+	err = sender.Send(context.Background())
+	if !errors.Is(err, ErrTransientWebhook) || strings.Contains(err.Error(), "SYNTHETIC_VAL") {
+		t.Errorf("got err %v, want ErrTransientWebhook without webhook URL", err)
 	}
 }
 
