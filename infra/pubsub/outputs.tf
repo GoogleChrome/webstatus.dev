@@ -13,65 +13,65 @@
 # limitations under the License.
 
 output "ingestion_topic_id" {
-  value = google_pubsub_topic.ingestion_jobs.id
+  value = google_pubsub_topic.main["ingestion_jobs"].id
 }
 
 output "ingestion_subscription_id" {
-  value = google_pubsub_subscription.ingestion_jobs_sub.id
+  value = google_pubsub_subscription.main_sub["ingestion_jobs"].id
 }
 
 output "batch_updates_topic_id" {
-  value = google_pubsub_topic.batch_updates.id
+  value = google_pubsub_topic.main["batch_updates"].id
 }
 
 output "batch_updates_subscription_id" {
-  value = google_pubsub_subscription.batch_updates_sub.id
+  value = google_pubsub_subscription.main_sub["batch_updates"].id
 }
 
 output "notification_topic_id" {
-  value = google_pubsub_topic.notification_events.id
+  value = google_pubsub_topic.main["notification_events"].id
 }
 
 output "notification_subscription_id" {
-  value = google_pubsub_subscription.notification_events_sub.id
+  value = google_pubsub_subscription.main_sub["notification_events"].id
 }
 
 output "email_delivery_topic_id" {
-  value = google_pubsub_topic.chime_delivery.id
+  value = google_pubsub_topic.main["chime_delivery"].id
 }
 
 output "email_delivery_subscription_id" {
-  value = google_pubsub_subscription.chime_delivery_sub.id
+  value = google_pubsub_subscription.main_sub["chime_delivery"].id
 }
 
 output "webhook_delivery_topic_id" {
-  value = google_pubsub_topic.webhook_delivery.id
+  value = google_pubsub_topic.main["webhook_delivery"].id
 }
 
 output "webhook_delivery_subscription_id" {
-  value = google_pubsub_subscription.webhook_delivery_sub.id
+  value = google_pubsub_subscription.main_sub["webhook_delivery"].id
 }
 
 output "vcs_scan_tasks_topic_id" {
-  value = google_pubsub_topic.vcs_scan_tasks.id
+  value = google_pubsub_topic.main["vcs_scan_tasks"].id
 }
 
 output "vcs_scan_tasks_topic_name" {
-  value = google_pubsub_topic.vcs_scan_tasks.name
+  value = google_pubsub_topic.main["vcs_scan_tasks"].name
 }
 
 output "vcs_scan_tasks_subscription_id" {
-  value = google_pubsub_subscription.vcs_scan_tasks_sub.id
+  value = google_pubsub_subscription.main_sub["vcs_scan_tasks"].id
 }
 
 output "github_issue_delivery_topic_id" {
-  value = google_pubsub_topic.github_issue_delivery.id
+  value = google_pubsub_topic.main["github_issue_delivery"].id
 }
 
 output "github_issue_delivery_topic_name" {
-  value = google_pubsub_topic.github_issue_delivery.name
+  value = google_pubsub_topic.main["github_issue_delivery"].name
 }
 
 output "github_issue_delivery_subscription_id" {
-  value = google_pubsub_subscription.github_issue_delivery_sub.id
+  value = google_pubsub_subscription.main_sub["github_issue_delivery"].id
 }
