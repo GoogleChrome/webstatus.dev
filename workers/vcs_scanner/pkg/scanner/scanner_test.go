@@ -22,6 +22,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -414,5 +415,38 @@ func TestProcessTaskStalledDownloadTimesOut(t *testing.T) {
 	// The failure is recorded even though the scan's own deadline expired.
 	if len(syncer.scanLogs) != 1 || syncer.scanLogs[0].ScanStatus != gcpspanner.ScanStatusFailed {
 		t.Fatalf("expected 1 FAILED scan log, got %+v", syncer.scanLogs)
+	}
+}
+
+func TestProcessTaskRedactsTokenInScanLog(t *testing.T) {
+	t.Parallel()
+
+	const queryVal = "GHSAT0TESTVALUE999"
+	rawErr := errors.New(
+		`Get "https://codeload.github.com/o/r/legacy.tar.gz/main?token=` + queryVal + `&other=1": timeout`,
+	)
+	fetcher := &mockTarballFetcher{archiveData: nil, err: rawErr}
+	syncer := &mockSpannerSyncer{
+		syncedSubs: nil,
+		syncErr:    nil,
+		scanLogs:   nil,
+		logErr:     nil,
+	}
+	s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
+
+	err := s.ProcessTask(context.Background(), sampleTask())
+	if err == nil {
+		t.Fatal("expected download error, got nil")
+	}
+	if len(syncer.scanLogs) != 1 || syncer.scanLogs[0].ErrorMessage == nil {
+		t.Fatalf("expected 1 scan log with ErrorMessage, got %+v", syncer.scanLogs)
+	}
+
+	gotMsg := *syncer.scanLogs[0].ErrorMessage
+	if strings.Contains(gotMsg, queryVal) {
+		t.Errorf("scan log ErrorMessage leaked query value: %s", gotMsg)
+	}
+	if !strings.Contains(gotMsg, "token=[REDACTED]&other=1") {
+		t.Errorf("scan log ErrorMessage = %q, want token=[REDACTED]&other=1", gotMsg)
 	}
 }
