@@ -15,6 +15,7 @@
 package v1
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/GoogleChrome/webstatus.dev/lib/workertypes"
@@ -53,6 +54,16 @@ type EmailJobEventMetadata struct {
 
 func (EmailJobEvent) Kind() string       { return "EmailJobEvent" }
 func (EmailJobEvent) APIVersion() string { return "v1" }
+
+// LogValue redacts RecipientEmail PII from structured logs.
+func (e EmailJobEvent) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("subscription_id", e.SubscriptionID),
+		slog.String("channel_id", e.ChannelID),
+		slog.String("recipient_email", "[REDACTED]"),
+		slog.String("event_id", e.Metadata.EventID),
+	)
+}
 
 type JobFrequency string
 

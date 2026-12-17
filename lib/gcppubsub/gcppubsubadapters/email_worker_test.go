@@ -16,8 +16,11 @@
 package gcppubsubadapters
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -159,6 +162,11 @@ func TestEmailWorkerSubscriberAdapter_RoutesEmailJobEvent(t *testing.T) {
 
 	if diff := cmp.Diff(expectedJob, env.sender.calls[0]); diff != "" {
 		t.Errorf("ProcessMessage call mismatch (-want +got):\n%s", diff)
+	}
+	var logBuf bytes.Buffer
+	slog.New(slog.NewTextHandler(&logBuf, nil)).Info("evt", "event", emailJobEvent)
+	if strings.Contains(logBuf.String(), "test@example.com") {
+		t.Errorf("EmailJobEvent log leaked recipient email: %s", logBuf.String())
 	}
 }
 
