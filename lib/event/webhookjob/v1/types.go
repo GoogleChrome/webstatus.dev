@@ -18,6 +18,7 @@
 package v1
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/GoogleChrome/webstatus.dev/lib/workertypes"
@@ -81,6 +82,17 @@ type WebhookJobEventMetadata struct {
 
 func (WebhookJobEvent) Kind() string       { return "WebhookJobEvent" }
 func (WebhookJobEvent) APIVersion() string { return "v1" }
+
+// LogValue redacts WebhookURL from structured logs.
+func (e WebhookJobEvent) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("subscription_id", e.SubscriptionID),
+		slog.String("channel_id", e.ChannelID),
+		slog.String("webhook_type", string(e.WebhookType)),
+		slog.String("webhook_url", "[REDACTED]"),
+		slog.String("event_id", e.Metadata.EventID),
+	)
+}
 
 type JobFrequency string
 
