@@ -14,8 +14,8 @@ Code Subscriptions enable engineering teams to track Web Platform features direc
 ```mermaid
 flowchart LR
     GitHub["GitHub App Webhook (push)"] -->|HMAC SHA-256| Ingress["backend (Webhook Handler)"]
-    Ingress -->|Pub/Sub Ordering Key| Scanner["workers/vcs_scanner"]
-    Scanner -->|AST Walk & Scoped Sync| Spanner[("Cloud Spanner")]
+    Ingress -->|Pub/Sub (vcs-scan-tasks)| Scanner["workers/vcs_scanner"]
+    Scanner -->|Tarball Stream & Scoped Sync| Spanner[("Cloud Spanner")]
     Pipeline["workers/notification_pipeline"] -->|Feature Trigger Event| Deliverer["workers/github_issue_delivery"]
     Deliverer -->|30s Lock Lease + RS256 JWT| GitHubIssues["GitHub Issues API"]
 ```
@@ -60,7 +60,7 @@ Developers use standard, intuitive `TODO` comments without custom DSL syntax:
 
 4. **Worker Daemons & Notification Pipeline (`workers/push_delivery`, `workers/vcs_scanner`, `workers/github_issue_delivery`)**:
    - `push_delivery`: Consumes `FeatureDiffEvent` from `notification-events`, detects baseline status changes (`feature.baseline.promote_to_widely` and `feature.baseline.promote_to_newly`), queries Spanner for matching active code subscriptions (`id:<feature_id>`), and fans out `GitHubIssueDeliveryEvent` jobs to the `github-issue-delivery` topic.
-   - `vcs_scanner`: Pulls git trees from GitHub API, extracts AST occurrences, and updates Spanner with monotonic timestamp fencing.
+   - `vcs_scanner`: Streams repository tarballs via `gh.Client.DownloadTarball` (with dedicated HTTP/1.1 connections per download), parses directives with `codescan.ParseReader`, and synchronizes subscriptions in Spanner. (`codescan.ScanGitTree` and `gh.GitClient` also provide VCS-agnostic tree/blob primitives for tree-based scanning.)
    - `github_issue_delivery`: Acquires delivery lock, renders issue markdown with commit SHA permalinks and Modern Web Guidance refactoring prompts, creates GitHub issue, and marks subscription `DELIVERED`.
 
 5. **Frontend UI (`frontend/src/static/js/components`)**:
@@ -71,7 +71,10 @@ Developers use standard, intuitive `TODO` comments without custom DSL syntax:
 
 - **Multi-VCS Readiness**: Always use `(vcs_provider, repository_id)` as composite keys in database and API operations.
 - **Worker Lock Leases**: If an external API call fails with transient rate limits (403/429), reset `LockExpiresAt = NULL` before returning NACK to avoid deadlock.
-- **Pub/Sub Partitioning**: Always format Pub/Sub `OrderingKey` as `vcs:<provider>:repo:<repo_id>` for strict FIFO sequencing.
+- **Pub/Sub Delivery & Ordering**: `vcs-scan-tasks` messages do not currently set `OrderingKey`; scan tasks are idempotent repository rescans bounded by `dead_letter_policy` and `message_retention_duration`.
+- **Signed Archive URL Redaction**: Never format raw signed archive download URLs (e.g. `codeload.github.com/...?...token=...`) into errors, logs, or Spanner `CodeSubscriptionScanLogs.ErrorMessage`. Always strip query strings and fragments before wrapping `*url.Error` or `*github.ErrorResponse`, and scrub `token=` parameters defensively before persisting scan errors.
+- **Truncation & Additive Sync**: When a repository scan hits any resource bound (`MaxScannedFiles`, `MaxScanTotalBytes`, `MaxDecompressedArchiveBytes`, `MaxSubscriptionsPerRepo`, or `MaxOccurrencesPerSubscription`), it **MUST** record `ScanStatusTruncated` and sync **additively only** (never marking unvisited subscriptions `OBSOLETE`). Sort target query keys deterministically before enforcing `MaxSubscriptionsPerRepo` to prevent random flapping across scans.
+- **Stream Error Classification**: In `vcs_scanner`, transient stream interruptions (`context.DeadlineExceeded`, `context.Canceled`, `io.ErrUnexpectedEOF`, network errors) wrap `event.ErrTransientFailure` so Pub/Sub retries up to `max_delivery_attempts`, whereas malformed archive headers/checksums (`gzip.ErrHeader`, `gzip.ErrChecksum`, `tar.ErrHeader`) are treated as permanent and ACKed.
 - **BOLA / IDOR Defense**: Always return standard `404 Not Found` for unauthorized private repository queries.
 - **Lean Telemetry**: All metrics and lifecycle tracking are handled directly via **Cloud Spanner** and **Google Cloud Monitoring** (no BigQuery required).
 
@@ -114,10 +117,10 @@ All generated Go and TypeScript OpenAPI/JSON Schema bindings under `lib/gen/` mu
   - Directives deleted from code automatically transition to `OBSOLETE` in Spanner upon webhook push scan.
   - Directives restored in code automatically revive to `ACTIVE`.
 
-### 6.7 Token Provider Architecture & Valkey Caching
+### 6.7 Token Provider Architecture & Caching
 
-- **Interface Decoupling**: Consumers (workers) accept `gh.InstallationTokenProvider` and `gh.TokenCacher` interfaces.
-- **Valkey Shared Caching**: GitHub App installation tokens are cached in Valkey under key `github:installation_token:<id>` with a 50-minute TTL (GitHub tokens have a 60-minute lifetime), preventing race conditions or expired token reuse across worker instances.
+- **Interface Decoupling**: Consumers (workers and jobs) accept `gh.InstallationTokenProvider` and `gh.TokenCacher` interfaces.
+- **Current Worker Caching (`localcache`)**: `workers/vcs_scanner` and `workflows/steps/services/vcs_sync` currently cache GitHub App installation tokens per process using `localcache.NewLocalDataCache` with a 50-minute TTL (GitHub tokens expire after 60 minutes). Shared Valkey caching (`github:installation_token:<id>`) is planned once worker Valkey connectivity is wired up.
 - **JWT Lifespan**: Minted JWTs use `IssuedAt: now.Add(-60 * time.Second)` and `ExpiresAt: now.Add(9 * time.Minute)` ensuring a valid lifespan within GitHub's 600s ceiling.
 
 ### 6.8 Comment Parser Toolability & Ad-hoc CLI Readiness

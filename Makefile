@@ -243,11 +243,14 @@ node-lint: node-install
 	npx prettier . --check
 
 # Need to clean out the .terraform directory before linting.
+# Pass -no-tests to terraform validate because mock_provider aliases in tests/*.tftest.hcl
+# are validated and executed by `terraform test` immediately afterward.
 tf-lint: tf-validate-vars
 	rm -rf infra/.terraform
 	cd infra && tflint --init && tflint
-	cd infra && terraform init -backend=false -reconfigure --var-file=.envs/staging.tfvars --backend-config=.envs/backend-staging.tfvars && terraform validate
-	cd infra && terraform init -backend=false -reconfigure --var-file=.envs/prod.tfvars --backend-config=.envs/backend-prod.tfvars && terraform validate
+	cd infra && terraform init -backend=false -reconfigure --var-file=.envs/staging.tfvars --backend-config=.envs/backend-staging.tfvars && terraform validate -no-tests
+	cd infra && terraform init -backend=false -reconfigure --var-file=.envs/prod.tfvars --backend-config=.envs/backend-prod.tfvars && terraform validate -no-tests
+	cd infra && terraform test
 	terraform fmt -recursive -check .
 
 tf-validate-vars: go-workspace-setup
