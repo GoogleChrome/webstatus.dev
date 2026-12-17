@@ -25,6 +25,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 
+import {canonicalizePathname} from '../common/routes.js';
 import {
   NOT_FOUND_CACHE_CONTROL,
   WEAK_ETAG_PREFIX,
@@ -68,7 +69,6 @@ export const BAD_REQUEST_BODY = 'Bad Request';
 const WILDCARD_ETAG = '*';
 const DEFAULT_BASE_URL = 'http://localhost';
 const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\//i;
-const REPEATED_SLASH_PATTERN = /\/{2,}/g;
 const GZIP_TOKEN_PATTERN = /\bgzip\b/i;
 const GZIP_DISABLED_PATTERN = /(?:^|,)\s*gzip\s*;\s*q=0(?:\.0*)?\s*(?:,|$)/i;
 
@@ -84,9 +84,9 @@ export function parseRequestUrl(rawUrl: string): URL | undefined {
       ? rawUrl
       : `${DEFAULT_BASE_URL}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
     const parsed = new URL(input);
-    // Collapse repeated slashes so paths like //stats or /features//grid
-    // resolve consistently and pathname can never begin with "//".
-    parsed.pathname = parsed.pathname.replace(REPEATED_SLASH_PATTERN, '/');
+    // Canonicalize via shared pathname normalization so repeated slashes
+    // (e.g. //stats or /features//grid) resolve identically on server & client.
+    parsed.pathname = canonicalizePathname(parsed.pathname);
     return parsed;
   } catch {
     return undefined;

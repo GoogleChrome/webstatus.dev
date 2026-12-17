@@ -27,7 +27,12 @@ import {
   type ServerResponse,
 } from 'node:http';
 
-import {APP_ROUTES, type AppRoute} from '../common/routes.js';
+import {
+  APP_ROUTES,
+  createRouteMatchers,
+  matchRoute,
+  type CompiledRouteMatcher,
+} from '../common/routes.js';
 import {type AssetStore, loadAssets} from './assets.js';
 import {SECURITY_HEADERS, type ServerConfig} from './config.js';
 import {
@@ -44,17 +49,12 @@ import {
 // Matches valid www.<host>[:port] Host headers for canonical apex redirect.
 const WWW_HOST_PATTERN = /^www\.([a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d{1,5})?)$/i;
 
-/** Compiles declarative `AppRoute` entries into `URLPattern` matchers. */
-export function createRouteMatchers(
-  routes: readonly AppRoute[],
-): readonly URLPattern[] {
-  return routes.map(route => new URLPattern({pathname: route.path}));
-}
-
 /** Creates the HTTP request listener serving static assets and SPA routes. */
 export function createRequestHandler(
   assets: AssetStore,
-  routeMatchers: readonly URLPattern[] = createRouteMatchers(APP_ROUTES),
+  routeMatchers: readonly CompiledRouteMatcher[] = createRouteMatchers(
+    APP_ROUTES,
+  ),
 ): RequestListener {
   return (req: IncomingMessage, res: ServerResponse): void => {
     if (req.method !== HTTP_METHODS.GET && req.method !== HTTP_METHODS.HEAD) {
@@ -94,9 +94,7 @@ export function createRequestHandler(
 
     // Return HTTP 404 with the SPA HTML shell for unknown paths so the client
     // router renders the styled not-found component while preserving 404 status.
-    const isKnownRoute = routeMatchers.some(pattern =>
-      pattern.test({pathname}),
-    );
+    const isKnownRoute = matchRoute(pathname, routeMatchers).matched;
     writeAssetResponse(
       req,
       res,

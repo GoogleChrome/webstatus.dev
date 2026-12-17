@@ -207,9 +207,8 @@ export function updatePageUrl(
   const qs = getContextualQueryStringParams(location, overrides);
   const url = `${pathname}${qs}`;
   window.history.replaceState({}, '', url);
-  // TODO: Remove manual popstate dispatch when migrating to URLPattern-based router.
-  // See https://github.com/GoogleChrome/webstatus.dev/issues/2020
-  // This is a workaround to force Vaadin Router to update its location state.
+  // Notify the client router and popstate listeners (e.g. bookmarks service)
+  // that replaceState updated the URL.
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 

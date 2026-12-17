@@ -14,33 +14,46 @@
  * limitations under the License.
  */
 
-import {provide} from '@lit/context';
-import {type Router} from '@vaadin/router';
 import {
   type CSSResultGroup,
   LitElement,
   type TemplateResult,
   css,
   html,
+  nothing,
 } from 'lit';
-import {customElement, property, query} from 'lit/decorators.js';
+import {customElement, property, query, state} from 'lit/decorators.js';
+import {keyed} from 'lit/directives/keyed.js';
 
 import {type AppSettings} from '../../../common/app-settings.js';
-import {routerContext} from '../contexts/router-context.js';
+import {type PageComponent} from '../../../common/routes.js';
 import {SHARED_STYLES} from '../css/shared-css.js';
-import {initRouter} from '../utils/app-router.js';
+import {AppRouterController} from '../utils/app-router.js';
+import './webstatus-code-subscriptions-page.js';
+import './webstatus-feature-gone-split-page.js';
+import './webstatus-feature-page.js';
 import './webstatus-header.js';
+import './webstatus-notfound-error-page.js';
+import './webstatus-notification-channels-page.js';
+import './webstatus-overview-page.js';
 import './webstatus-page.js';
 import './webstatus-services-container.js';
+import './webstatus-stats-page.js';
+import './webstatus-subscriptions-page.js';
+
+function assertUnreachable(value: never): never {
+  throw new Error(`Unhandled route component: ${String(value)}`);
+}
 
 @customElement('webstatus-app')
 export class WebstatusApp extends LitElement {
-  @query('webstatus-page')
-  pageElement?: LitElement;
+  private readonly router = new AppRouterController(this);
 
-  @provide({context: routerContext})
-  // TODO(https://github.com/GoogleChrome/webstatus.dev/issues/2020): Remove after moving away from vaadin/router.
-  router?: Router;
+  @query('webstatus-services-container')
+  private servicesContainer?: LitElement;
+
+  @state()
+  private servicesReady = false;
 
   @property({type: Object})
   settings!: AppSettings;
@@ -68,20 +81,78 @@ export class WebstatusApp extends LitElement {
     ];
   }
 
-  firstUpdated(): void {
-    if (this.pageElement !== null) {
-      void initRouter(this.pageElement!).then((router: Router) => {
-        this.router = router;
-      });
+  override async firstUpdated(): Promise<void> {
+    // Wait for <webstatus-services-container> and its nested service providers
+    // (such as <webstatus-api-client-service>) to finish their initial update
+    // before mounting page components that use single-shot @consume decorators.
+    try {
+      if (this.servicesContainer) {
+        const [containerResult] = await Promise.allSettled([
+          this.servicesContainer.updateComplete,
+        ]);
+        if (containerResult.status === 'fulfilled') {
+          const serviceElements = Array.from(
+            this.servicesContainer.shadowRoot?.querySelectorAll('*') ?? [],
+          );
+          await Promise.allSettled(
+            serviceElements.map(el =>
+              el instanceof LitElement ? el.updateComplete : undefined,
+            ),
+          );
+        }
+      }
+    } finally {
+      this.servicesReady = true;
+    }
+  }
+
+  private renderPageComponent(component: PageComponent): TemplateResult {
+    const location = this.router.location;
+    switch (component) {
+      case 'webstatus-overview-page':
+        return html`<webstatus-overview-page
+          .location=${location}
+        ></webstatus-overview-page>`;
+      case 'webstatus-feature-page':
+        return html`<webstatus-feature-page
+          .location=${location}
+        ></webstatus-feature-page>`;
+      case 'webstatus-stats-page':
+        return html`<webstatus-stats-page
+          .location=${location}
+        ></webstatus-stats-page>`;
+      case 'webstatus-notification-channels-page':
+        return html`<webstatus-notification-channels-page></webstatus-notification-channels-page>`;
+      case 'webstatus-subscriptions-page':
+        return html`<webstatus-subscriptions-page></webstatus-subscriptions-page>`;
+      case 'webstatus-code-subscriptions-page':
+        return html`<webstatus-code-subscriptions-page></webstatus-code-subscriptions-page>`;
+      case 'webstatus-feature-gone-split-page':
+        return html`<webstatus-feature-gone-split-page
+          .location=${location}
+        ></webstatus-feature-gone-split-page>`;
+      case 'webstatus-notfound-error-page':
+        return html`<webstatus-notfound-error-page
+          .location=${location}
+        ></webstatus-notfound-error-page>`;
+      default:
+        return assertUnreachable(component);
     }
   }
 
   protected render(): TemplateResult {
+    const pageContent = this.servicesReady
+      ? keyed(
+          this.router.location.pathname,
+          this.renderPageComponent(this.router.component),
+        )
+      : nothing;
+
     return html`
       <webstatus-services-container class="vbox" .settings="${this.settings}">
         <webstatus-header></webstatus-header>
         <webstatus-page class="halign-stretch valign-stretch">
-          <slot></slot>
+          ${pageContent}
         </webstatus-page>
       </webstatus-services-container>
     `;
