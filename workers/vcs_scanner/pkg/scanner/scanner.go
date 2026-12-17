@@ -124,13 +124,73 @@ func mapVCSProvider(provider codescantaskv1.VCSProvider) (gcpspanner.VCSProvider
 	}
 }
 
+// redactSensitiveQueryParams scrubs sensitive query parameter values (such as signed archive
+// ?token= parameters) from error strings as defense in depth before persisting to Spanner.
+func redactSensitiveQueryParams(msg string) string {
+	const redactedPlaceholder = "[REDACTED]"
+	sensitiveKeys := []string{"token=", "access_token=", "signature=", "sig="}
+
+	lower := strings.ToLower(msg)
+	var b strings.Builder
+	b.Grow(len(msg))
+
+	i := 0
+	for i < len(msg) {
+		matchedKeyLen := matchSensitiveQueryKey(lower, i, sensitiveKeys)
+		if matchedKeyLen == 0 {
+			b.WriteByte(msg[i])
+			i++
+
+			continue
+		}
+
+		// Copy key including '=' and replace value up to the next delimiter.
+		b.WriteString(msg[i : i+matchedKeyLen])
+		b.WriteString(redactedPlaceholder)
+		i += matchedKeyLen
+		if strings.HasPrefix(msg[i:], redactedPlaceholder) {
+			i += len(redactedPlaceholder)
+
+			continue
+		}
+		for i < len(msg) && !isQueryValueDelimiter(msg[i]) {
+			i++
+		}
+	}
+
+	return b.String()
+}
+
+func matchSensitiveQueryKey(lower string, idx int, keys []string) int {
+	if idx > 0 && lower[idx-1] != '?' && lower[idx-1] != '&' {
+		return 0
+	}
+
+	for _, key := range keys {
+		if strings.HasPrefix(lower[idx:], key) {
+			return len(key)
+		}
+	}
+
+	return 0
+}
+
+func isQueryValueDelimiter(ch byte) bool {
+	switch ch {
+	case '&', '#', ' ', '\t', '\n', '\r', '"', '\'', ')', ']', '>', ',', ';':
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Scanner) recordFailedScanLog(
 	ctx context.Context,
 	task codescantaskv1.CodeScanTaskEvent,
 	now time.Time,
 	errMsg string,
 ) {
-	errCopy := errMsg
+	errCopy := redactSensitiveQueryParams(errMsg)
 	vcsProvider, err := mapVCSProvider(task.VCSProvider)
 	if err != nil {
 		vcsProvider = gcpspanner.VCSProviderGitHub
@@ -346,15 +406,17 @@ func (s *Scanner) ProcessTask(ctx context.Context, task codescantaskv1.CodeScanT
 	}
 	archiveStream, err := fetcher.DownloadTarball(scanCtx, owner, repo, ref)
 	if err != nil {
-		s.recordFailedScanLog(ctx, task, now, fmt.Sprintf("failed to download tarball: %v", err))
+		redactedErrMsg := redactSensitiveQueryParams(err.Error())
+		s.recordFailedScanLog(ctx, task, now, fmt.Sprintf("failed to download tarball: %s", redactedErrMsg))
 		if gh.IsPermanentClientError(err) {
 			slog.WarnContext(ctx, "client error downloading tarball, skipping retry",
-				"error", err, "repo", task.RepositoryFullName)
+				"error", redactedErrMsg, "repo", task.RepositoryFullName)
 
 			return fmt.Errorf("client error downloading tarball: %w", err)
 		}
 
-		slog.ErrorContext(ctx, "failed to download tarball", "error", err, "repo", task.RepositoryFullName)
+		slog.ErrorContext(ctx, "failed to download tarball",
+			"error", redactedErrMsg, "repo", task.RepositoryFullName)
 
 		return fmt.Errorf("%w: failed to download tarball: %w", event.ErrTransientFailure, err)
 	}
