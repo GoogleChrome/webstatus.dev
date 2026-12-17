@@ -319,3 +319,26 @@ func TestSubscribe_ErrorHandling(t *testing.T) {
 		}
 	})
 }
+
+func TestDeliveryAttemptAndMessageAgeHelpers(t *testing.T) {
+	t.Parallel()
+
+	if got := deliveryAttemptValue(nil); got != 0 {
+		t.Errorf("deliveryAttemptValue(nil) = %d, want 0", got)
+	}
+	attempt := 4
+	if got := deliveryAttemptValue(&attempt); got != 4 {
+		t.Errorf("deliveryAttemptValue(&4) = %d, want 4", got)
+	}
+
+	now := time.Date(2026, 12, 17, 12, 0, 5, 0, time.UTC)
+	if got := messageAgeMS(time.Time{}, now); got != 0 {
+		t.Errorf("messageAgeMS(zero, now) = %d, want 0", got)
+	}
+	if got := messageAgeMS(now.Add(-2500*time.Millisecond), now); got != 2500 {
+		t.Errorf("messageAgeMS(-2500ms, now) = %d, want 2500", got)
+	}
+	if got := messageAgeMS(now.Add(500*time.Millisecond), now); got != 0 {
+		t.Errorf("messageAgeMS(+500ms skew, now) = %d, want 0", got)
+	}
+}

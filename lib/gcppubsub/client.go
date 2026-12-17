@@ -18,19 +18,30 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	"cloud.google.com/go/pubsub/v2"
 	"github.com/GoogleChrome/webstatus.dev/lib/event"
+)
+
+const (
+	ackActionAck          = "ack"
+	ackActionNack         = "nack"
+	ackActionAckPermanent = "ack_permanent"
 )
 
 type Client struct {
 	client *pubsub.Client
 }
 
-// NewClient creates a new Pub/Sub client.
+// NewClient creates a new Pub/Sub client with OpenTelemetry tracing enabled so worker handler
+// logs automatically carry trace correlation fields.
 // It automatically respects PUBSUB_EMULATOR_HOST env var.
 func NewClient(ctx context.Context, projectID string) (*Client, error) {
-	c, err := pubsub.NewClient(ctx, projectID)
+	//nolint:exhaustruct // WONTFIX: external struct; unset fields use SDK defaults.
+	c, err := pubsub.NewClientWithConfig(ctx, projectID, &pubsub.ClientConfig{
+		EnableOpenTelemetryTracing: true,
+	})
 	if err != nil {
 		return nil, errors.Join(ErrFailedToEstablishClient, err)
 	}
@@ -60,24 +71,67 @@ func (c *Client) Publish(ctx context.Context, topicID string, data []byte) (stri
 	return id, nil
 }
 
+func deliveryAttemptValue(attempt *int) int {
+	if attempt == nil {
+		return 0
+	}
+
+	return *attempt
+}
+
+func messageAgeMS(publishTime, now time.Time) int64 {
+	if publishTime.IsZero() {
+		return 0
+	}
+
+	return max(now.Sub(publishTime).Milliseconds(), 0)
+}
+
 func (c *Client) Subscribe(ctx context.Context, subID string,
 	handler func(ctx context.Context, msgID string, data []byte) error) error {
 	sub := c.client.Subscriber(subID)
 
 	// Receive blocks until ctx is cancelled.
 	err := sub.Receive(ctx, func(ctx context.Context, msg *pubsub.Message) {
+		start := time.Now()
 		// Execute the worker's handler
 		workErr := handler(ctx, msg.ID, msg.Data)
-		if workErr == nil {
+		durationMS := time.Since(start).Milliseconds()
+		attempt := deliveryAttemptValue(msg.DeliveryAttempt)
+		ageMS := messageAgeMS(msg.PublishTime, start)
+
+		switch {
+		case workErr == nil:
 			// ACK: Success
 			msg.Ack()
-		} else if errors.Is(workErr, event.ErrTransientFailure) {
+			slog.InfoContext(ctx, "processed pubsub message",
+				"subscription", subID,
+				"msg_id", msg.ID,
+				"delivery_attempt", attempt,
+				"msg_age_ms", ageMS,
+				"duration_ms", durationMS,
+				"ack_action", ackActionAck)
+		case errors.Is(workErr, event.ErrTransientFailure):
 			// NACK: Retry later
-			slog.WarnContext(ctx, "transient failure, will retry", "error", workErr)
+			slog.WarnContext(ctx, "transient failure, will retry",
+				"subscription", subID,
+				"msg_id", msg.ID,
+				"delivery_attempt", attempt,
+				"msg_age_ms", ageMS,
+				"duration_ms", durationMS,
+				"ack_action", ackActionNack,
+				"error", workErr)
 			msg.Nack()
-		} else {
+		default:
 			// ACK: Permanent failure or unknown error, do not retry
-			slog.ErrorContext(ctx, "permanent failure", "error", workErr)
+			slog.ErrorContext(ctx, "permanent failure",
+				"subscription", subID,
+				"msg_id", msg.ID,
+				"delivery_attempt", attempt,
+				"msg_age_ms", ageMS,
+				"duration_ms", durationMS,
+				"ack_action", ackActionAckPermanent,
+				"error", workErr)
 			msg.Ack()
 		}
 	})

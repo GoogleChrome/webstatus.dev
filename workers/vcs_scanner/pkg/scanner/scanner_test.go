@@ -20,8 +20,10 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,10 +57,11 @@ func (m *mockTokenProvider) GetInstallationToken(_ context.Context, _ string) (s
 }
 
 type mockSpannerSyncer struct {
-	syncedSubs []gcpspanner.CodeSubscriptionInput
-	syncErr    error
-	scanLogs   []gcpspanner.CodeSubscriptionScanLog
-	logErr     error
+	syncedSubs       []gcpspanner.CodeSubscriptionInput
+	usedAdditiveSync bool
+	syncErr          error
+	scanLogs         []gcpspanner.CodeSubscriptionScanLog
+	logErr           error
 }
 
 func (m *mockSpannerSyncer) SynchronizeRepositoryCodeSubscriptions(
@@ -67,6 +70,19 @@ func (m *mockSpannerSyncer) SynchronizeRepositoryCodeSubscriptions(
 	_ string,
 	desired []gcpspanner.CodeSubscriptionInput,
 ) error {
+	m.usedAdditiveSync = false
+	m.syncedSubs = desired
+
+	return m.syncErr
+}
+
+func (m *mockSpannerSyncer) SynchronizeRepositoryCodeSubscriptionsAdditive(
+	_ context.Context,
+	_ gcpspanner.VCSProvider,
+	_ string,
+	desired []gcpspanner.CodeSubscriptionInput,
+) error {
+	m.usedAdditiveSync = true
 	m.syncedSubs = desired
 
 	return m.syncErr
@@ -144,12 +160,8 @@ function enableSubgrid() {}
 
 	fetcher := &mockTarballFetcher{archiveData: archiveBytes, err: nil}
 	tp := &mockTokenProvider{token: "mock-token", err: nil}
-	syncer := &mockSpannerSyncer{
-		syncedSubs: nil,
-		syncErr:    nil,
-		scanLogs:   nil,
-		logErr:     nil,
-	}
+	//nolint:exhaustruct // Zero-valued test helper struct.
+	syncer := &mockSpannerSyncer{}
 
 	s := NewScanner(tp, func(_ string) TarballFetcher { return fetcher }, syncer)
 
@@ -181,12 +193,8 @@ func TestProcessTaskDeletedBranch(t *testing.T) {
 	t.Parallel()
 
 	fetcher := &mockTarballFetcher{archiveData: nil, err: nil}
-	syncer := &mockSpannerSyncer{
-		syncedSubs: nil,
-		syncErr:    nil,
-		scanLogs:   nil,
-		logErr:     nil,
-	}
+	//nolint:exhaustruct // Zero-valued test helper struct.
+	syncer := &mockSpannerSyncer{}
 	s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
 
 	task := sampleTask()
@@ -202,12 +210,8 @@ func TestProcessTaskNonDefaultBranch(t *testing.T) {
 	t.Parallel()
 
 	fetcher := &mockTarballFetcher{archiveData: nil, err: nil}
-	syncer := &mockSpannerSyncer{
-		syncedSubs: nil,
-		syncErr:    nil,
-		scanLogs:   nil,
-		logErr:     nil,
-	}
+	//nolint:exhaustruct // Zero-valued test helper struct.
+	syncer := &mockSpannerSyncer{}
 	s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
 
 	task := sampleTask()
@@ -224,12 +228,8 @@ func TestProcessTaskTarballDownloadError(t *testing.T) {
 
 	expectedErr := errors.New("tarball download failed")
 	fetcher := &mockTarballFetcher{archiveData: nil, err: expectedErr}
-	syncer := &mockSpannerSyncer{
-		syncedSubs: nil,
-		syncErr:    nil,
-		scanLogs:   nil,
-		logErr:     nil,
-	}
+	//nolint:exhaustruct // Zero-valued test helper struct.
+	syncer := &mockSpannerSyncer{}
 	s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
 
 	err := s.ProcessTask(context.Background(), sampleTask())
@@ -254,12 +254,8 @@ func TestProcessTaskTokenProviderError(t *testing.T) {
 	expectedErr := errors.New("token provider expired")
 	tp := &mockTokenProvider{token: "", err: expectedErr}
 	fetcher := &mockTarballFetcher{archiveData: nil, err: nil}
-	syncer := &mockSpannerSyncer{
-		syncedSubs: nil,
-		syncErr:    nil,
-		scanLogs:   nil,
-		logErr:     nil,
-	}
+	//nolint:exhaustruct // Zero-valued test helper struct.
+	syncer := &mockSpannerSyncer{}
 	s := NewScanner(tp, func(_ string) TarballFetcher { return fetcher }, syncer)
 
 	err := s.ProcessTask(context.Background(), sampleTask())
@@ -284,12 +280,8 @@ func TestProcessTaskTarballDownloadClientErrorNotRetried(t *testing.T) {
 
 	clientErr := gh.NewHTTPErrorResponseForTest(http.StatusNotFound, "Not Found")
 	fetcher := &mockTarballFetcher{archiveData: nil, err: clientErr}
-	syncer := &mockSpannerSyncer{
-		syncedSubs: nil,
-		syncErr:    nil,
-		scanLogs:   nil,
-		logErr:     nil,
-	}
+	//nolint:exhaustruct // Zero-valued test helper struct.
+	syncer := &mockSpannerSyncer{}
 	s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
 
 	err := s.ProcessTask(context.Background(), sampleTask())
@@ -314,12 +306,8 @@ func TestProcessTaskTarballDownloadServerErrorRetried(t *testing.T) {
 
 	serverErr := gh.NewHTTPErrorResponseForTest(http.StatusServiceUnavailable, "Service Unavailable")
 	fetcher := &mockTarballFetcher{archiveData: nil, err: serverErr}
-	syncer := &mockSpannerSyncer{
-		syncedSubs: nil,
-		syncErr:    nil,
-		scanLogs:   nil,
-		logErr:     nil,
-	}
+	//nolint:exhaustruct // Zero-valued test helper struct.
+	syncer := &mockSpannerSyncer{}
 	s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
 
 	err := s.ProcessTask(context.Background(), sampleTask())
@@ -345,12 +333,8 @@ func TestProcessTaskTokenProviderClientErrorNotRetried(t *testing.T) {
 	clientErr := gh.NewHTTPErrorResponseForTest(http.StatusUnauthorized, "Bad credentials")
 	tp := &mockTokenProvider{token: "", err: clientErr}
 	fetcher := &mockTarballFetcher{archiveData: nil, err: nil}
-	syncer := &mockSpannerSyncer{
-		syncedSubs: nil,
-		syncErr:    nil,
-		scanLogs:   nil,
-		logErr:     nil,
-	}
+	//nolint:exhaustruct // Zero-valued test helper struct.
+	syncer := &mockSpannerSyncer{}
 	s := NewScanner(tp, func(_ string) TarballFetcher { return fetcher }, syncer)
 
 	err := s.ProcessTask(context.Background(), sampleTask())
@@ -391,12 +375,8 @@ func (f stalledTarballFetcher) DownloadTarball(ctx context.Context, _, _, _ stri
 func TestProcessTaskStalledDownloadTimesOut(t *testing.T) {
 	t.Parallel()
 
-	syncer := &mockSpannerSyncer{
-		syncedSubs: nil,
-		syncErr:    nil,
-		scanLogs:   nil,
-		logErr:     nil,
-	}
+	//nolint:exhaustruct // Zero-valued test helper struct.
+	syncer := &mockSpannerSyncer{}
 	s := NewScanner(nil, func(_ string) TarballFetcher { return stalledTarballFetcher{} }, syncer)
 	s.scanTimeout = 50 * time.Millisecond
 
@@ -404,6 +384,9 @@ func TestProcessTaskStalledDownloadTimesOut(t *testing.T) {
 	err := s.ProcessTask(context.Background(), sampleTask())
 	if err == nil {
 		t.Fatal("expected an error for a stalled download, got nil")
+	}
+	if !errors.Is(err, event.ErrTransientFailure) {
+		t.Errorf("expected stalled download timeout to be ErrTransientFailure, got: %v", err)
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Fatalf("ProcessTask took %v; a stalled download must be cut off by the scan timeout", elapsed)
@@ -426,12 +409,8 @@ func TestProcessTaskRedactsTokenInScanLog(t *testing.T) {
 		`Get "https://codeload.github.com/o/r/legacy.tar.gz/main?token=` + queryVal + `&other=1": timeout`,
 	)
 	fetcher := &mockTarballFetcher{archiveData: nil, err: rawErr}
-	syncer := &mockSpannerSyncer{
-		syncedSubs: nil,
-		syncErr:    nil,
-		scanLogs:   nil,
-		logErr:     nil,
-	}
+	//nolint:exhaustruct // Zero-valued test helper struct.
+	syncer := &mockSpannerSyncer{}
 	s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
 
 	err := s.ProcessTask(context.Background(), sampleTask())
@@ -448,5 +427,254 @@ func TestProcessTaskRedactsTokenInScanLog(t *testing.T) {
 	}
 	if !strings.Contains(gotMsg, "token=[REDACTED]&other=1") {
 		t.Errorf("scan log ErrorMessage = %q, want token=[REDACTED]&other=1", gotMsg)
+	}
+}
+
+func createOrderedTarGzArchive(entries []struct {
+	name    string
+	content []byte
+}) []byte {
+	var buf bytes.Buffer
+	gzw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gzw)
+
+	for _, e := range entries {
+		//nolint:exhaustruct
+		hdr := &tar.Header{
+			Name:     "repo-root-dir/" + e.name,
+			Mode:     0o600,
+			Size:     int64(len(e.content)),
+			Typeflag: tar.TypeReg,
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			panic(err)
+		}
+		if _, err := tw.Write(e.content); err != nil {
+			panic(err)
+		}
+	}
+
+	if err := tw.Close(); err != nil {
+		panic(err)
+	}
+	if err := gzw.Close(); err != nil {
+		panic(err)
+	}
+
+	return buf.Bytes()
+}
+
+func assertTruncatedAdditiveSync(t *testing.T, syncer *mockSpannerSyncer, reason string) {
+	t.Helper()
+
+	if !syncer.usedAdditiveSync {
+		t.Errorf("expected additive sync for %s truncated scan", reason)
+	}
+	if len(syncer.scanLogs) != 1 || syncer.scanLogs[0].ScanStatus != gcpspanner.ScanStatusTruncated {
+		t.Fatalf("expected TRUNCATED scan log for %s, got %+v", reason, syncer.scanLogs)
+	}
+}
+
+func TestProcessTaskTruncatedByLimitsUsesAdditiveSync(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name      string
+		archive   []byte
+		configure func(*Scanner)
+	}{
+		{
+			name: "max_files",
+			archive: createOrderedTarGzArchive([]struct {
+				name    string
+				content []byte
+			}{
+				{name: "a.ts", content: []byte("// TODO(baseline/popover): a\n")},
+				{name: "b.ts", content: []byte("// TODO(baseline/subgrid): b\n")},
+			}),
+			configure: func(s *Scanner) { s.maxScannedFiles = 1 },
+		},
+		{
+			name: "max_bytes",
+			archive: createOrderedTarGzArchive([]struct {
+				name    string
+				content []byte
+			}{
+				{name: "a.ts", content: []byte("// TODO(baseline/popover): a\n")},
+				{name: "b.ts", content: []byte("// TODO(baseline/subgrid): " + strings.Repeat("x", 100) + "\n")},
+			}),
+			configure: func(s *Scanner) { s.maxScanTotalBytes = 64 },
+		},
+		{
+			name: "max_decompressed_bytes",
+			archive: createOrderedTarGzArchive([]struct {
+				name    string
+				content []byte
+			}{
+				{name: "a.ts", content: []byte("// TODO(baseline/popover): a\n")},
+				{name: "assets/big.bin", content: bytes.Repeat([]byte("A"), 8192)},
+				{name: "b.ts", content: []byte("// TODO(baseline/subgrid): b\n")},
+			}),
+			configure: func(s *Scanner) { s.maxDecompressedArchiveBytes = 2048 },
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fetcher := &mockTarballFetcher{archiveData: tc.archive, err: nil}
+			//nolint:exhaustruct // Zero-valued mock.
+			syncer := &mockSpannerSyncer{}
+			s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
+			tc.configure(s)
+
+			if err := s.ProcessTask(context.Background(), sampleTask()); err != nil {
+				t.Fatalf("ProcessTask failed: %v", err)
+			}
+			assertTruncatedAdditiveSync(t, syncer, tc.name)
+		})
+	}
+}
+
+func TestProcessTaskTruncatedByMaxOccurrencesUsesAdditiveSync(t *testing.T) {
+	t.Parallel()
+
+	content := strings.Join([]string{
+		"// TODO(baseline/popover): one",
+		"// TODO(baseline/popover): two",
+		"// TODO(baseline/popover): three",
+	}, "\n")
+	archive := createTarGzArchive(map[string][]byte{"a.ts": []byte(content)})
+	fetcher := &mockTarballFetcher{archiveData: archive, err: nil}
+	//nolint:exhaustruct // Zero-valued mock.
+	syncer := &mockSpannerSyncer{}
+	s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
+	s.maxOccurrencesPerSub = 2
+
+	if err := s.ProcessTask(context.Background(), sampleTask()); err != nil {
+		t.Fatalf("ProcessTask failed: %v", err)
+	}
+	assertTruncatedAdditiveSync(t, syncer, "max_occurrences")
+	if len(syncer.syncedSubs) != 1 || len(syncer.syncedSubs[0].Occurrences) != 2 {
+		t.Fatalf("expected 1 subscription with 2 occurrences, got %+v", syncer.syncedSubs)
+	}
+}
+
+func TestProcessTaskMaxSubscriptionsCapIsDeterministic(t *testing.T) {
+	t.Parallel()
+
+	features := []string{"zeta", "alpha", "mu", "beta", "gamma"}
+	lines := make([]string, 0, len(features))
+	for _, feature := range features {
+		lines = append(lines, fmt.Sprintf("// TODO(baseline/%s): test", feature))
+	}
+	archive := createTarGzArchive(map[string][]byte{"a.ts": []byte(strings.Join(lines, "\n"))})
+	wantQueries := []string{"id:alpha", "id:beta", "id:gamma"}
+
+	for range 5 {
+		fetcher := &mockTarballFetcher{archiveData: archive, err: nil}
+		//nolint:exhaustruct // Zero-valued mock.
+		syncer := &mockSpannerSyncer{}
+		s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
+		s.maxSubscriptionsPerRepo = 3
+
+		if err := s.ProcessTask(context.Background(), sampleTask()); err != nil {
+			t.Fatalf("ProcessTask failed: %v", err)
+		}
+		assertTruncatedAdditiveSync(t, syncer, "max_subscriptions")
+		gotQueries := make([]string, 0, len(syncer.syncedSubs))
+		for _, sub := range syncer.syncedSubs {
+			gotQueries = append(gotQueries, sub.TargetQuery)
+		}
+		if !slices.Equal(gotQueries, wantQueries) {
+			t.Fatalf("got queries %v, want deterministic sorted %v", gotQueries, wantQueries)
+		}
+	}
+}
+
+type failingReader struct {
+	err error
+}
+
+func (f failingReader) Read(_ []byte) (int, error) { return 0, f.err }
+func (f failingReader) Close() error               { return nil }
+
+type mockNetError struct{}
+
+func (mockNetError) Error() string   { return "connection reset by peer" }
+func (mockNetError) Timeout() bool   { return false }
+func (mockNetError) Temporary() bool { return true }
+
+type customStreamFetcher struct {
+	stream io.ReadCloser
+}
+
+func (f customStreamFetcher) DownloadTarball(_ context.Context, _, _, _ string) (io.ReadCloser, error) {
+	return f.stream, nil
+}
+
+func TestProcessTaskStreamErrorClassification(t *testing.T) {
+	t.Parallel()
+
+	// Build a valid gzip payload containing corrupt tar header bytes to trigger tar.ErrHeader.
+	var corruptTarBuf bytes.Buffer
+	gzw := gzip.NewWriter(&corruptTarBuf)
+	_, _ = gzw.Write(bytes.Repeat([]byte{0xFF}, 1024))
+	_ = gzw.Close()
+
+	// Build a truncated gzip stream to trigger io.ErrUnexpectedEOF.
+	validArchive := createTarGzArchive(map[string][]byte{
+		"a.ts": []byte("// TODO(baseline/popover): " + strings.Repeat("z", 200)),
+	})
+	truncatedArchive := validArchive[:len(validArchive)/2]
+
+	testCases := []struct {
+		name          string
+		stream        io.ReadCloser
+		wantTransient bool
+	}{
+		{
+			name:          "corrupt non-gzip header is permanent",
+			stream:        io.NopCloser(bytes.NewReader([]byte("not-a-gzip-stream"))),
+			wantTransient: false,
+		},
+		{
+			name:          "corrupt tar header inside valid gzip is permanent",
+			stream:        io.NopCloser(bytes.NewReader(corruptTarBuf.Bytes())),
+			wantTransient: false,
+		},
+		{
+			name:          "truncated gzip stream (ErrUnexpectedEOF) is transient",
+			stream:        io.NopCloser(bytes.NewReader(truncatedArchive)),
+			wantTransient: true,
+		},
+		{
+			name:          "network read error during stream is transient",
+			stream:        failingReader{err: mockNetError{}},
+			wantTransient: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			//nolint:exhaustruct // Zero-valued mock.
+			syncer := &mockSpannerSyncer{}
+			s := NewScanner(nil, func(_ string) TarballFetcher {
+				return customStreamFetcher{stream: tc.stream}
+			}, syncer)
+
+			err := s.ProcessTask(context.Background(), sampleTask())
+			if err == nil {
+				t.Fatal("expected stream error, got nil")
+			}
+			gotTransient := errors.Is(err, event.ErrTransientFailure)
+			if gotTransient != tc.wantTransient {
+				t.Errorf("errors.Is(ErrTransientFailure) = %v, want %v (err: %v)",
+					gotTransient, tc.wantTransient, err)
+			}
+		})
 	}
 }

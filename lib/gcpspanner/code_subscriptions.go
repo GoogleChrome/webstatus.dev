@@ -171,6 +171,7 @@ func computeSyncMutations(
 	incoming []CodeSubscriptionInput,
 	existingMap map[string]CodeSubscription,
 	now time.Time,
+	allowObsolete bool,
 ) ([]*spanner.Mutation, error) {
 	// Validate uniqueness of TargetQuery across incoming subscriptions.
 	seenTargets := make(map[string]struct{}, len(incoming))
@@ -228,17 +229,19 @@ func computeSyncMutations(
 		mutations = append(mutations, mut)
 	}
 
-	for targetQuery, existing := range existingMap {
-		// If an active subscription is missing from the incoming code scan, transition to OBSOLETE.
-		if !incomingMatched[targetQuery] && existing.Status == SubscriptionActive {
-			existing.Status = SubscriptionObsolete
-			existing.UpdatedAt = now
-			scs := fromCodeSubscription(&existing)
-			mut, mutErr := spanner.InsertOrUpdateStruct(codeSubscriptionTable, scs)
-			if mutErr != nil {
-				return nil, fmt.Errorf("failed to create obsolete mutation: %w", mutErr)
+	if allowObsolete {
+		for targetQuery, existing := range existingMap {
+			// If an active subscription is missing from the incoming code scan, transition to OBSOLETE.
+			if !incomingMatched[targetQuery] && existing.Status == SubscriptionActive {
+				existing.Status = SubscriptionObsolete
+				existing.UpdatedAt = now
+				scs := fromCodeSubscription(&existing)
+				mut, mutErr := spanner.InsertOrUpdateStruct(codeSubscriptionTable, scs)
+				if mutErr != nil {
+					return nil, fmt.Errorf("failed to create obsolete mutation: %w", mutErr)
+				}
+				mutations = append(mutations, mut)
 			}
-			mutations = append(mutations, mut)
 		}
 	}
 
@@ -254,6 +257,28 @@ func (c *Client) SynchronizeRepositoryCodeSubscriptions(
 	repoID string,
 	incoming []CodeSubscriptionInput,
 ) error {
+	return c.synchronizeRepositoryCodeSubscriptions(ctx, vcsProvider, repoID, incoming, true)
+}
+
+// SynchronizeRepositoryCodeSubscriptionsAdditive transactionally inserts, updates, or revives
+// discovered code subscriptions for a repository without marking unvisited existing subscriptions
+// as obsolete. Use this when a scan was truncated and did not inspect the entire repository.
+func (c *Client) SynchronizeRepositoryCodeSubscriptionsAdditive(
+	ctx context.Context,
+	vcsProvider VCSProvider,
+	repoID string,
+	incoming []CodeSubscriptionInput,
+) error {
+	return c.synchronizeRepositoryCodeSubscriptions(ctx, vcsProvider, repoID, incoming, false)
+}
+
+func (c *Client) synchronizeRepositoryCodeSubscriptions(
+	ctx context.Context,
+	vcsProvider VCSProvider,
+	repoID string,
+	incoming []CodeSubscriptionInput,
+	allowObsolete bool,
+) error {
 	now := c.timeNow()
 
 	_, err := c.ReadWriteTransaction(ctx, func(ctx context.Context, tx *spanner.ReadWriteTransaction) error {
@@ -262,7 +287,7 @@ func (c *Client) SynchronizeRepositoryCodeSubscriptions(
 			return err
 		}
 
-		mutations, err := computeSyncMutations(incoming, existingMap, now)
+		mutations, err := computeSyncMutations(incoming, existingMap, now, allowObsolete)
 		if err != nil {
 			return err
 		}

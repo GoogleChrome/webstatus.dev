@@ -29,6 +29,12 @@ type VCSScannerSpannerClient interface {
 		vcsRepositoryID string,
 		subscriptions []gcpspanner.CodeSubscriptionInput,
 	) error
+	SynchronizeRepositoryCodeSubscriptionsAdditive(
+		ctx context.Context,
+		vcsProvider gcpspanner.VCSProvider,
+		vcsRepositoryID string,
+		subscriptions []gcpspanner.CodeSubscriptionInput,
+	) error
 	InsertCodeSubscriptionScanLog(ctx context.Context, scanLog gcpspanner.CodeSubscriptionScanLog) error
 }
 
@@ -78,6 +84,15 @@ func (a *VCSScannerAdapter) SynchronizeScanResult(
 			Triggers:           triggers,
 			Occurrences:        occurrences,
 		})
+	}
+
+	if result.IsTruncated {
+		return a.client.SynchronizeRepositoryCodeSubscriptionsAdditive(
+			ctx,
+			provider,
+			vcsRepositoryID,
+			spannerInputs,
+		)
 	}
 
 	return a.client.SynchronizeRepositoryCodeSubscriptions(
