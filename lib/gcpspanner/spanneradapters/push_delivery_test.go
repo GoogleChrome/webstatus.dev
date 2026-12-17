@@ -289,6 +289,37 @@ func TestFindSubscribers(t *testing.T) {
 	}
 }
 
+func TestWebhookConfig_LogValueRedactsURL(t *testing.T) {
+	//nolint:gosec // Synthetic test URL for redaction assertion.
+	const secretURL = "https://hooks.slack.com/services/T0/B0/SYNTHETIC_SECRET"
+	cfg := gcpspanner.WebhookConfig{URL: secretURL}
+	for _, tc := range []struct {
+		name string
+		val  slog.LogValuer
+	}{
+		{"value", cfg},
+		{"pointer", &cfg},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, format := range []string{"text", "json"} {
+				var buf bytes.Buffer
+				var handler slog.Handler = slog.NewTextHandler(&buf, nil)
+				if format == "json" {
+					handler = slog.NewJSONHandler(&buf, nil)
+				}
+				slog.New(handler).Info("cfg", "c", tc.val)
+				out := buf.String()
+				if strings.Contains(out, secretURL) {
+					t.Errorf("%s log leaked webhook URL: %s", format, out)
+				}
+				if !strings.Contains(out, "[REDACTED]") {
+					t.Errorf("%s log missing redaction marker: %s", format, out)
+				}
+			}
+		})
+	}
+}
+
 func TestFindCodeSubscriptions(t *testing.T) {
 	errTest := errors.New("spanner failure")
 	expectedSubs := []gcpspanner.CodeSubscription{

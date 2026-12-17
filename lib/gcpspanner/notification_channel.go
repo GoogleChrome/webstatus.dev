@@ -54,6 +54,13 @@ type WebhookConfig struct {
 	URL string `json:"url"`
 }
 
+// LogValue redacts URL from structured logs.
+func (c WebhookConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("url", "[REDACTED]"),
+	)
+}
+
 // NotificationChannel represents a user-facing notification channel.
 type NotificationChannel struct {
 	ID            string
