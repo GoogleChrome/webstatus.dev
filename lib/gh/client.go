@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -266,13 +267,31 @@ func (c *Client) DownloadTarball(
 		return nil, fmt.Errorf("failed to create tarball request: %w", sanitizeURLError(err))
 	}
 
+	headerWaitStart := time.Now()
 	httpResp, err := httpClient.Do(req)
+	headerWaitMS := time.Since(headerWaitStart).Milliseconds()
 	if err != nil {
-		return nil, fmt.Errorf("failed to download tarball stream: %w", sanitizeURLError(err))
+		sanitizedErr := sanitizeURLError(err)
+		slog.WarnContext(ctx, "tarball archive download request failed",
+			"owner", owner,
+			"repo", repo,
+			"header_wait_ms", headerWaitMS,
+			"error", sanitizedErr)
+
+		return nil, fmt.Errorf("failed to download tarball stream: %w", sanitizedErr)
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
 		_ = httpResp.Body.Close()
+
+		slog.WarnContext(ctx, "tarball archive download returned non-200 status",
+			"owner", owner,
+			"repo", repo,
+			"http_status", httpResp.StatusCode,
+			"header_wait_ms", headerWaitMS,
+			"retry_after", httpResp.Header.Get(headerRetryAfter),
+			"ratelimit_remaining", httpResp.Header.Get(headerRateLimitRemaining),
+			"github_request_id", httpResp.Header.Get("X-GitHub-Request-Id"))
 
 		//nolint:exhaustruct // Only StatusCode and Message required for error classification
 		return nil, fmt.Errorf("failed to download tarball: %w", &github.ErrorResponse{

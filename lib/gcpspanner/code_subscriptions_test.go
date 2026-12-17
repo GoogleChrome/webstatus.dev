@@ -319,6 +319,24 @@ func testDeclarativeObsolescenceAndRevival(
 		}
 	}
 
+	// Additive sync with only sub2 must keep sub1 ACTIVE (used when a scan is truncated).
+	if err := spannerClient.SynchronizeRepositoryCodeSubscriptionsAdditive(
+		ctx, VCSProviderGitHub, repoID, []CodeSubscriptionInput{sub2}); err != nil {
+		t.Fatalf("SynchronizeRepositoryCodeSubscriptionsAdditive failed: %v", err)
+	}
+	additiveList, _, err := spannerClient.ListCodeSubscriptionsByRepository(ctx, ListCodeSubscriptionsRequest{
+		VCSProvider:        VCSProviderGitHub,
+		RepositoryFullName: sub2.RepositoryFullName,
+		PageSize:           10,
+		PageToken:          nil,
+	})
+	if err != nil {
+		t.Fatalf("ListCodeSubscriptionsByRepository after additive sync failed: %v", err)
+	}
+	if len(additiveList) != 2 {
+		t.Fatalf("expected 2 active subscriptions after additive sync, got %d", len(additiveList))
+	}
+
 	if err := spannerClient.SynchronizeRepositoryCodeSubscriptions(
 		ctx, VCSProviderGitHub, repoID, []CodeSubscriptionInput{sub2}); err != nil {
 		t.Fatalf("SynchronizeRepositoryCodeSubscriptions (obsolete sub1) failed: %v", err)
@@ -473,5 +491,67 @@ func testListVCSRepositoriesAndInstallations(
 	}
 	if installations[0].AccountLogin != "TestAccountLogin" {
 		t.Errorf("unexpected account login: %s", installations[0].AccountLogin)
+	}
+}
+
+func TestComputeSyncMutationsAdditivePreservesMissingActive(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	existing := map[string]CodeSubscription{
+		"id:a": {
+			ID:                 "sub-a",
+			VCSProvider:        VCSProviderGitHub,
+			VCSInstallationID:  "inst-1",
+			VCSRepositoryID:    "repo-1",
+			RepositoryFullName: "owner/repo",
+			TargetQuery:        "id:a",
+			Triggers:           []SubscriptionTrigger{SubscriptionTriggerFeatureBaselinePromoteToWidely},
+			Status:             SubscriptionActive,
+			Occurrences:        nil,
+			CreatedAt:          now.Add(-time.Hour),
+			UpdatedAt:          now.Add(-time.Hour),
+		},
+		"id:b": {
+			ID:                 "sub-b",
+			VCSProvider:        VCSProviderGitHub,
+			VCSInstallationID:  "inst-1",
+			VCSRepositoryID:    "repo-1",
+			RepositoryFullName: "owner/repo",
+			TargetQuery:        "id:b",
+			Triggers:           []SubscriptionTrigger{SubscriptionTriggerFeatureBaselinePromoteToWidely},
+			Status:             SubscriptionActive,
+			Occurrences:        nil,
+			CreatedAt:          now.Add(-time.Hour),
+			UpdatedAt:          now.Add(-time.Hour),
+		},
+	}
+
+	incoming := []CodeSubscriptionInput{
+		{
+			VCSProvider:        VCSProviderGitHub,
+			VCSInstallationID:  "inst-1",
+			VCSRepositoryID:    "repo-1",
+			RepositoryFullName: "owner/repo",
+			TargetQuery:        "id:a",
+			Triggers:           []SubscriptionTrigger{SubscriptionTriggerFeatureBaselinePromoteToWidely},
+			Occurrences:        nil,
+		},
+	}
+
+	additiveMuts, err := computeSyncMutations(incoming, existing, now, false)
+	if err != nil {
+		t.Fatalf("computeSyncMutations(additive) failed: %v", err)
+	}
+	if len(additiveMuts) != 1 {
+		t.Errorf("additive sync produced %d mutations, want 1 (only incoming upsert)", len(additiveMuts))
+	}
+
+	fullMuts, err := computeSyncMutations(incoming, existing, now, true)
+	if err != nil {
+		t.Fatalf("computeSyncMutations(full) failed: %v", err)
+	}
+	if len(fullMuts) != 2 {
+		t.Errorf("full sync produced %d mutations, want 2 (upsert + obsolete)", len(fullMuts))
 	}
 }

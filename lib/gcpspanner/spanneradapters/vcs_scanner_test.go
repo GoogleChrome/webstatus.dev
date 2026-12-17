@@ -24,10 +24,11 @@ import (
 )
 
 type mockVCSScannerSpannerClient struct {
-	syncCalled bool
-	logCalled  bool
-	passedSubs []gcpspanner.CodeSubscriptionInput
-	passedLog  gcpspanner.CodeSubscriptionScanLog
+	syncCalled         bool
+	additiveSyncCalled bool
+	logCalled          bool
+	passedSubs         []gcpspanner.CodeSubscriptionInput
+	passedLog          gcpspanner.CodeSubscriptionScanLog
 }
 
 func (m *mockVCSScannerSpannerClient) SynchronizeRepositoryCodeSubscriptions(
@@ -37,6 +38,18 @@ func (m *mockVCSScannerSpannerClient) SynchronizeRepositoryCodeSubscriptions(
 	subscriptions []gcpspanner.CodeSubscriptionInput,
 ) error {
 	m.syncCalled = true
+	m.passedSubs = subscriptions
+
+	return nil
+}
+
+func (m *mockVCSScannerSpannerClient) SynchronizeRepositoryCodeSubscriptionsAdditive(
+	_ context.Context,
+	_ gcpspanner.VCSProvider,
+	_ string,
+	subscriptions []gcpspanner.CodeSubscriptionInput,
+) error {
+	m.additiveSyncCalled = true
 	m.passedSubs = subscriptions
 
 	return nil
@@ -56,9 +69,10 @@ func TestVCSScannerAdapter_SynchronizeScanResult(t *testing.T) {
 	t.Parallel()
 
 	mockClient := &mockVCSScannerSpannerClient{
-		syncCalled: false,
-		logCalled:  false,
-		passedSubs: nil,
+		syncCalled:         false,
+		additiveSyncCalled: false,
+		logCalled:          false,
+		passedSubs:         nil,
 		passedLog: gcpspanner.CodeSubscriptionScanLog{
 			ID:              "",
 			VCSProvider:     "",
@@ -129,14 +143,62 @@ func TestVCSScannerAdapter_SynchronizeScanResult(t *testing.T) {
 	}
 }
 
+func TestVCSScannerAdapter_SynchronizeScanResultTruncatedUsesAdditiveSync(t *testing.T) {
+	t.Parallel()
+
+	mockClient := &mockVCSScannerSpannerClient{
+		syncCalled:         false,
+		additiveSyncCalled: false,
+		logCalled:          false,
+		passedSubs:         nil,
+		passedLog: gcpspanner.CodeSubscriptionScanLog{
+			ID:              "",
+			VCSProvider:     "",
+			VCSRepositoryID: "",
+			CommitSHA:       "",
+			Branch:          "",
+			ScanStatus:      "",
+			FilesScanned:    0,
+			DirectivesFound: 0,
+			ErrorMessage:    nil,
+			ScannedAt:       time.Time{},
+		},
+	}
+	adapter := NewVCSScannerAdapter(mockClient)
+
+	scanResult := &codescan.ScanResult{
+		Warnings:        []string{"limit reached"},
+		Subscriptions:   nil,
+		FilesScanned:    10000,
+		BytesScanned:    1024,
+		DirectivesFound: 0,
+		IsTruncated:     true,
+		ScanStatus:      codescan.ScanStatusTruncated,
+	}
+
+	if err := adapter.SynchronizeScanResult(
+		context.Background(), "github", "inst-1", "repo-1", scanResult,
+	); err != nil {
+		t.Fatalf("SynchronizeScanResult returned error: %v", err)
+	}
+
+	if !mockClient.additiveSyncCalled {
+		t.Errorf("expected SynchronizeRepositoryCodeSubscriptionsAdditive to be called for truncated scan")
+	}
+	if mockClient.syncCalled {
+		t.Errorf("expected destructive SynchronizeRepositoryCodeSubscriptions NOT to be called for truncated scan")
+	}
+}
+
 func TestVCSScannerAdapter_RecordScanLog(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 8, 18, 12, 0, 0, 0, time.UTC)
 	mockClient := &mockVCSScannerSpannerClient{
-		syncCalled: false,
-		logCalled:  false,
-		passedSubs: nil,
+		syncCalled:         false,
+		additiveSyncCalled: false,
+		logCalled:          false,
+		passedSubs:         nil,
 		passedLog: gcpspanner.CodeSubscriptionScanLog{
 			ID:              "",
 			VCSProvider:     "",
