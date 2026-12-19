@@ -454,6 +454,66 @@ describe('webstatus-feature-page', () => {
       expect(document.title).to.equal('New Feature');
     });
   });
+  describe('renderBaselineBadge', () => {
+    let element: FeaturePage;
+    let hostElement: HTMLDivElement;
+
+    beforeEach(async () => {
+      element = await fixture(
+        html`<webstatus-feature-page
+          .location=${location}
+        ></webstatus-feature-page>`,
+      );
+      hostElement = document.createElement('div');
+    });
+
+    const badgeText = async (): Promise<string> => {
+      render(element.renderBaselineBadge(), hostElement);
+      const host = await fixture(hostElement);
+      return host.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    };
+
+    it('shows the high date for a widely available feature', async () => {
+      element.feature = {
+        feature_id: 'id',
+        name: 'name',
+        baseline: {
+          status: 'widely',
+          low_date: '2024-05-13',
+          high_date: '2026-11-13',
+        },
+      };
+      expect(await badgeText()).to.equal('Widely available since 2026-11-13');
+    });
+
+    it('shows the low date for a newly available feature', async () => {
+      element.feature = {
+        feature_id: 'id',
+        name: 'name',
+        baseline: {status: 'newly', low_date: '2024-05-13'},
+      };
+      expect(await badgeText()).to.equal('Newly available since 2024-05-13');
+    });
+
+    it('shows no date for a feature with limited availability', async () => {
+      element.feature = {
+        feature_id: 'id',
+        name: 'name',
+        baseline: {status: 'limited'},
+      };
+      expect(await badgeText()).to.equal('Limited availability');
+    });
+
+    it('shows no date for a widely available feature without a high date', async () => {
+      element.feature = {
+        feature_id: 'id',
+        name: 'name',
+        baseline: {status: 'widely', low_date: '2024-05-13'},
+      };
+      expect(await badgeText()).to.equal('Widely available');
+    });
+  });
+
   describe('renderVendorPositions', () => {
     let element: FeaturePage;
     let hostElement: HTMLDivElement;
