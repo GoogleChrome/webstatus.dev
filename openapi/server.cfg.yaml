@@ -17,3 +17,7 @@ generate:
   # Unused, and the embedded blob's bytes vary with kin-openapi and Go versions.
   embedded-spec: false
   strict-server: true
+compatibility:
+  # Required for httpmiddlewares.NewBearerTokenAuthenticationMiddleware, which reads
+  # BearerAuthScopes and NoAuthScopes from the request context.
+  enable-auth-scopes-on-context: true

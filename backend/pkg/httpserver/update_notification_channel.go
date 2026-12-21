@@ -45,7 +45,8 @@ func validateUpdateNotificationChannel(request *backend.UpdateNotificationChanne
 			}
 
 			var channelType string
-			if cfg, err := request.Config.AsWebhookConfig(); err == nil && cfg.Type == backend.Webhook {
+			if cfg, err := request.Config.AsWebhookConfig(); err == nil &&
+				cfg.Type == backend.WebhookConfigTypeWebhook {
 				channelType = string(cfg.Type)
 			} else if cfg, err := request.Config.AsRSSConfig(); err == nil && cfg.Type == backend.RSSConfigTypeRss {
 				channelType = string(cfg.Type)

@@ -668,7 +668,7 @@ func (s *Backend) CreateNotificationChannel(ctx context.Context,
 	var channelType gcpspanner.NotificationChannelType
 	var spannerWebhookConfig *gcpspanner.WebhookConfig
 
-	if cfg, err := req.Config.AsWebhookConfig(); err == nil && cfg.Type == backend.Webhook {
+	if cfg, err := req.Config.AsWebhookConfig(); err == nil && cfg.Type == backend.WebhookConfigTypeWebhook {
 		channelType = gcpspanner.NotificationChannelTypeWebhook
 		spannerWebhookConfig = s.toSpannerWebhookConfig(&cfg)
 	} else if cfg, err := req.Config.AsRSSConfig(); err == nil && cfg.Type == backend.RSSConfigTypeRss {
@@ -747,7 +747,7 @@ func (s *Backend) UpdateNotificationChannel(
 		case backend.UpdateNotificationChannelRequestMaskConfig:
 			// We need to know the type to know which config to set.
 			if cfg, err := req.Config.AsWebhookConfig(); err == nil &&
-				cfg.Type == backend.Webhook {
+				cfg.Type == backend.WebhookConfigTypeWebhook {
 				updateReq.Type.IsSet = true
 				updateReq.Type.Value = gcpspanner.NotificationChannelTypeWebhook
 				updateReq.WebhookConfig.IsSet = true
@@ -817,7 +817,7 @@ func toBackendNotificationChannel(channel *gcpspanner.NotificationChannel) *back
 	case gcpspanner.NotificationChannelTypeWebhook:
 		if channel.WebhookConfig != nil {
 			_ = config.FromWebhookConfig(backend.WebhookConfig{
-				Type: backend.Webhook,
+				Type: backend.WebhookConfigTypeWebhook,
 				Url:  channel.WebhookConfig.URL,
 			})
 		}
