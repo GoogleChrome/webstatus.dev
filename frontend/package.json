@@ -52,7 +52,7 @@
     "openapi-typescript-helpers": "^0.1.0",
     "playwright": "^1.65.1",
     "prettier": "3.10.1",
-    "rollup": "^4.68.8",
+    "rollup": "^4.69.1",
     "rollup-plugin-copy": "^3.5.0",
     "rollup-plugin-css-only": "^4.5.5",
     "sinon": "^22.1.0",
