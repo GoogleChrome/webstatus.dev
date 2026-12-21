@@ -34,7 +34,7 @@ func validateNotificationChannel(input *backend.CreateNotificationChannelRequest
 	}
 
 	var channelType string
-	if cfg, err := input.Config.AsWebhookConfig(); err == nil && cfg.Type == backend.Webhook {
+	if cfg, err := input.Config.AsWebhookConfig(); err == nil && cfg.Type == backend.WebhookConfigTypeWebhook {
 		channelType = string(cfg.Type)
 	}
 

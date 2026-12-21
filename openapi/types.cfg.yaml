@@ -14,5 +14,9 @@
 
 generate:
   models: true
+compatibility:
+  # Required for httpmiddlewares.NewBearerTokenAuthenticationMiddleware, which reads
+  # BearerAuthScopes and NoAuthScopes from the request context.
+  enable-auth-scopes-on-context: true
 output-options:
   skip-prune: true
