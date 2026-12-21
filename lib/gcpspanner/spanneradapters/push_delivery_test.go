@@ -15,8 +15,11 @@
 package spanneradapters
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -274,6 +277,44 @@ func TestFindSubscribers(t *testing.T) {
 
 			if diff := cmp.Diff(tc.expectedCall, mock.findAllCalledWith); diff != "" {
 				t.Errorf("findAllCalledWith mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+	tok := "secret-tok"
+	cfg := gcpspanner.EmailConfig{Address: "a@b.c", IsVerified: true, VerificationToken: &tok}
+	var logBuf bytes.Buffer
+	slog.New(slog.NewTextHandler(&logBuf, nil)).Info("cfg", "c", cfg)
+	if strings.Contains(logBuf.String(), "a@b.c") || strings.Contains(logBuf.String(), tok) {
+		t.Errorf("EmailConfig log leaked PII/token: %s", logBuf.String())
+	}
+}
+
+func TestWebhookConfig_LogValueRedactsURL(t *testing.T) {
+	//nolint:gosec // Synthetic test URL for redaction assertion.
+	const secretURL = "https://hooks.slack.com/services/T0/B0/SYNTHETIC_SECRET"
+	cfg := gcpspanner.WebhookConfig{URL: secretURL}
+	for _, tc := range []struct {
+		name string
+		val  slog.LogValuer
+	}{
+		{"value", cfg},
+		{"pointer", &cfg},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, format := range []string{"text", "json"} {
+				var buf bytes.Buffer
+				var handler slog.Handler = slog.NewTextHandler(&buf, nil)
+				if format == "json" {
+					handler = slog.NewJSONHandler(&buf, nil)
+				}
+				slog.New(handler).Info("cfg", "c", tc.val)
+				out := buf.String()
+				if strings.Contains(out, secretURL) {
+					t.Errorf("%s log leaked webhook URL: %s", format, out)
+				}
+				if !strings.Contains(out, "[REDACTED]") {
+					t.Errorf("%s log missing redaction marker: %s", format, out)
+				}
 			}
 		})
 	}
