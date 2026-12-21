@@ -18,7 +18,7 @@
   // Features to add to the dev container. More info: https://containers.dev/features.
   "features": {
     "ghcr.io/devcontainers/features/go:1": {
-      "version": "1.27.4",
+      "version": "1.27.5",
       // Reminder: bump this whenever we bump the go version.
       "golangciLintVersion": "2.14.0"
     },
