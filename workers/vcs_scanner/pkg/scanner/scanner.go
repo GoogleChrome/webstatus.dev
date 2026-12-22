@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,12 +37,22 @@ import (
 )
 
 const (
-	MaxBlobSizeBytes        int64 = 1024 * 1024       // 1MB per file
-	MaxScanTotalBytes       int64 = 100 * 1024 * 1024 // 100MB aggregate scan limit
-	MaxScannedFiles         int64 = 10_000            // Maximum files to scan per tarball
-	MaxSubscriptionsPerRepo int   = 500
-	DeletedBranchSHA              = "0000000000000000000000000000000000000000"
+	MaxBlobSizeBytes              int64 = 1024 * 1024       // 1MB per file
+	MaxScanTotalBytes             int64 = 100 * 1024 * 1024 // 100MB aggregate web-file scan limit
+	MaxDecompressedArchiveBytes   int64 = 512 * 1024 * 1024 // 512MB total decompressed archive stream cap
+	MaxScannedFiles               int64 = 10_000            // Maximum files to scan per tarball
+	MaxSubscriptionsPerRepo       int   = 500
+	MaxOccurrencesPerSubscription int   = 100
+	DeletedBranchSHA                    = "0000000000000000000000000000000000000000"
+
+	truncationReasonMaxFiles             = "max_files"
+	truncationReasonMaxBytes             = "max_bytes"
+	truncationReasonMaxDecompressedBytes = "max_decompressed_bytes"
+	truncationReasonMaxSubscriptions     = "max_subscriptions"
+	truncationReasonMaxOccurrences       = "max_occurrences"
 )
+
+var errDecompressedArchiveLimitExceeded = errors.New("decompressed archive size limit exceeded")
 
 // defaultScanTimeout bounds fetching the installation token, downloading the archive, and parsing
 // it, so a stuck download can't hold its Pub/Sub message for up to an hour. Scans normally take
@@ -65,14 +76,26 @@ type SpannerSyncer interface {
 		repoID string,
 		subs []gcpspanner.CodeSubscriptionInput,
 	) error
+	SynchronizeRepositoryCodeSubscriptionsAdditive(
+		ctx context.Context,
+		provider gcpspanner.VCSProvider,
+		repoID string,
+		subs []gcpspanner.CodeSubscriptionInput,
+	) error
 	InsertCodeSubscriptionScanLog(ctx context.Context, scanLog gcpspanner.CodeSubscriptionScanLog) error
 }
 
 type Scanner struct {
-	tokenProvider TokenProvider
-	clientFactory ClientFactory
-	spannerSyncer SpannerSyncer
-	scanTimeout   time.Duration
+	tokenProvider               TokenProvider
+	clientFactory               ClientFactory
+	spannerSyncer               SpannerSyncer
+	scanTimeout                 time.Duration
+	maxBlobSizeBytes            int64
+	maxScanTotalBytes           int64
+	maxDecompressedArchiveBytes int64
+	maxScannedFiles             int64
+	maxSubscriptionsPerRepo     int
+	maxOccurrencesPerSub        int
 }
 
 func NewScanner(
@@ -90,10 +113,16 @@ func NewScanner(
 	}
 
 	return &Scanner{
-		tokenProvider: tokenProvider,
-		clientFactory: clientFactory,
-		spannerSyncer: spannerSyncer,
-		scanTimeout:   defaultScanTimeout,
+		tokenProvider:               tokenProvider,
+		clientFactory:               clientFactory,
+		spannerSyncer:               spannerSyncer,
+		scanTimeout:                 defaultScanTimeout,
+		maxBlobSizeBytes:            MaxBlobSizeBytes,
+		maxScanTotalBytes:           MaxScanTotalBytes,
+		maxDecompressedArchiveBytes: MaxDecompressedArchiveBytes,
+		maxScannedFiles:             MaxScannedFiles,
+		maxSubscriptionsPerRepo:     MaxSubscriptionsPerRepo,
+		maxOccurrencesPerSub:        MaxOccurrencesPerSubscription,
 	}
 }
 
@@ -213,126 +242,255 @@ func (s *Scanner) recordFailedScanLog(
 	}
 }
 
+type decompressedByteLimitReader struct {
+	r         io.Reader
+	remaining int64
+	exceeded  bool
+}
+
+func (l *decompressedByteLimitReader) Read(p []byte) (int, error) {
+	if l.remaining <= 0 {
+		l.exceeded = true
+
+		return 0, errDecompressedArchiveLimitExceeded
+	}
+	if int64(len(p)) > l.remaining {
+		p = p[:l.remaining]
+	}
+	n, err := l.r.Read(p)
+	l.remaining -= int64(n)
+
+	return n, err
+}
+
+type tarballScanResult struct {
+	occurrencesByQuery map[string][]gcpspanner.SubscriptionOccurrence
+	triggersByQuery    map[string]map[gcpspanner.SubscriptionTrigger]struct{}
+	filesScanned       int64
+	truncated          bool
+	incompleteRepoScan bool
+	truncationReason   string
+}
+
+type subscriptionBuildResult struct {
+	subscriptions    []gcpspanner.CodeSubscriptionInput
+	scanStatus       gcpspanner.ScanStatus
+	useAdditiveSync  bool
+	truncationReason string
+}
+
 func (s *Scanner) scanTarballStream(
 	ctx context.Context,
+	repoFullName string,
 	archiveStream io.Reader,
-) (
-	map[string][]gcpspanner.SubscriptionOccurrence,
-	map[string]map[gcpspanner.SubscriptionTrigger]struct{},
-	int64,
-	error,
-) {
+) (tarballScanResult, error) {
+	result := tarballScanResult{
+		occurrencesByQuery: make(map[string][]gcpspanner.SubscriptionOccurrence),
+		triggersByQuery:    make(map[string]map[gcpspanner.SubscriptionTrigger]struct{}),
+		filesScanned:       0,
+		truncated:          false,
+		incompleteRepoScan: false,
+		truncationReason:   "",
+	}
+
 	gzr, err := gzip.NewReader(archiveStream)
 	if err != nil {
-		return nil, nil, 0, fmt.Errorf("failed to initialize gzip reader: %w", err)
+		return result, fmt.Errorf("failed to initialize gzip reader: %w", err)
 	}
 	defer func() {
 		_ = gzr.Close()
 	}()
 
-	tr := tar.NewReader(gzr)
-	occurrencesByQuery := make(map[string][]gcpspanner.SubscriptionOccurrence)
-	triggersByQuery := make(map[string]map[gcpspanner.SubscriptionTrigger]struct{})
-	var filesScanned int64
+	decompressedReader := &decompressedByteLimitReader{
+		r:         gzr,
+		remaining: s.maxDecompressedArchiveBytes,
+		exceeded:  false,
+	}
+	tr := tar.NewReader(decompressedReader)
 	var totalBytesScanned int64
+	cappedOccurrenceQueries := make(map[string]bool)
 
 	for {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, nil, 0, ctxErr
+			return result, ctxErr
 		}
 
 		header, tarErr := tr.Next()
 		if errors.Is(tarErr, io.EOF) {
+			// Drain trailing tar zero-blocks so gzip.Reader verifies the CRC32/ISIZE trailer.
+			if _, drainErr := io.Copy(io.Discard, decompressedReader); drainErr != nil &&
+				!errors.Is(drainErr, errDecompressedArchiveLimitExceeded) && !decompressedReader.exceeded {
+				return result, fmt.Errorf("failed to verify gzip archive trailer: %w", drainErr)
+			}
+
+			break
+		}
+		if errors.Is(tarErr, errDecompressedArchiveLimitExceeded) || decompressedReader.exceeded {
+			slog.WarnContext(ctx, "reached maximum decompressed archive bytes limit, terminating archive scan",
+				"repo", repoFullName, "max_decompressed_bytes", s.maxDecompressedArchiveBytes)
+			result.truncated = true
+			result.incompleteRepoScan = true
+			result.truncationReason = truncationReasonMaxDecompressedBytes
+
 			break
 		}
 		if tarErr != nil {
-			return nil, nil, 0, fmt.Errorf("failed to read tar entry: %w", tarErr)
+			return result, fmt.Errorf("failed to read tar entry: %w", tarErr)
 		}
 
-		if header.Typeflag != tar.TypeReg {
-			continue
-		}
-
-		cleanPath := stripTarRootPrefix(header.Name)
-		if cleanPath == "" {
-			continue
-		}
-
-		if !codescan.IsSupportedWebExtension(filepath.Ext(cleanPath)) {
-			continue
-		}
-
-		if filesScanned >= MaxScannedFiles {
-			slog.WarnContext(ctx, "reached maximum scanned files limit, terminating archive scan",
-				"max_files", MaxScannedFiles)
-
-			break
-		}
-
-		if totalBytesScanned+header.Size > MaxScanTotalBytes {
-			slog.WarnContext(ctx, "reached maximum scan bytes limit, terminating archive scan",
-				"total_bytes", totalBytesScanned, "max_bytes", MaxScanTotalBytes)
-
-			break
-		}
-
-		if header.Size > MaxBlobSizeBytes {
-			slog.WarnContext(ctx, "skipping large file in archive", "path", cleanPath, "size", header.Size)
-
-			continue
-		}
-
-		totalBytesScanned += header.Size
-
-		limitReader := io.LimitReader(tr, MaxBlobSizeBytes+1)
-		directives, parseErr := codescan.ParseReader(
-			limitReader,
-			cleanPath,
-			codescan.SubscriptionTriggerFeatureBaselinePromoteToWidely,
+		stop, reason := s.processTarEntry(
+			ctx, repoFullName, header, tr, decompressedReader, &totalBytesScanned, cappedOccurrenceQueries, &result,
 		)
-		if parseErr != nil {
-			slog.WarnContext(ctx, "failed to parse directives from file", "path", cleanPath, "error", parseErr)
+		if stop {
+			result.truncated = true
+			result.incompleteRepoScan = true
+			result.truncationReason = reason
+
+			break
+		}
+	}
+
+	return result, nil
+}
+
+func (s *Scanner) processTarEntry(
+	ctx context.Context,
+	repoFullName string,
+	header *tar.Header,
+	tr *tar.Reader,
+	decompressedReader *decompressedByteLimitReader,
+	totalBytesScanned *int64,
+	cappedOccurrenceQueries map[string]bool,
+	result *tarballScanResult,
+) (bool, string) {
+	if header.Typeflag != tar.TypeReg {
+		return false, ""
+	}
+
+	cleanPath := stripTarRootPrefix(header.Name)
+	if cleanPath == "" || !codescan.IsSupportedWebExtension(filepath.Ext(cleanPath)) {
+		return false, ""
+	}
+
+	if header.Size > s.maxBlobSizeBytes {
+		slog.WarnContext(ctx, "skipping large file in archive",
+			"repo", repoFullName, "path", cleanPath, "size", header.Size)
+
+		return false, ""
+	}
+
+	if result.filesScanned >= s.maxScannedFiles {
+		slog.WarnContext(ctx, "reached maximum scanned files limit, terminating archive scan",
+			"repo", repoFullName, "max_files", s.maxScannedFiles)
+
+		return true, truncationReasonMaxFiles
+	}
+
+	if *totalBytesScanned+header.Size > s.maxScanTotalBytes {
+		slog.WarnContext(ctx, "reached maximum scan bytes limit, terminating archive scan",
+			"repo", repoFullName, "total_bytes", *totalBytesScanned, "max_bytes", s.maxScanTotalBytes)
+
+		return true, truncationReasonMaxBytes
+	}
+
+	*totalBytesScanned += header.Size
+
+	limitReader := io.LimitReader(tr, s.maxBlobSizeBytes+1)
+	directives, parseErr := codescan.ParseReader(
+		limitReader,
+		cleanPath,
+		codescan.SubscriptionTriggerFeatureBaselinePromoteToWidely,
+	)
+	if parseErr != nil {
+		if errors.Is(parseErr, errDecompressedArchiveLimitExceeded) || decompressedReader.exceeded {
+			slog.WarnContext(ctx, "reached maximum decompressed archive bytes limit while parsing file",
+				"repo", repoFullName, "path", cleanPath, "max_decompressed_bytes", s.maxDecompressedArchiveBytes)
+
+			return true, truncationReasonMaxDecompressedBytes
+		}
+		slog.WarnContext(ctx, "failed to parse directives from file",
+			"repo", repoFullName, "path", cleanPath, "error", parseErr)
+
+		return false, ""
+	}
+
+	result.filesScanned++
+	s.recordDirectives(ctx, repoFullName, directives, cappedOccurrenceQueries, result)
+
+	return false, ""
+}
+
+func (s *Scanner) recordDirectives(
+	ctx context.Context,
+	repoFullName string,
+	directives []codescan.Directive,
+	cappedOccurrenceQueries map[string]bool,
+	result *tarballScanResult,
+) {
+	for _, d := range directives {
+		queryKey := strings.ToLower(strings.TrimSpace(d.TargetQuery))
+		if _, exists := result.triggersByQuery[queryKey]; !exists {
+			result.triggersByQuery[queryKey] = make(map[gcpspanner.SubscriptionTrigger]struct{})
+		}
+		spannerTrigger := gcpspanner.SubscriptionTrigger(d.Trigger)
+		result.triggersByQuery[queryKey][spannerTrigger] = struct{}{}
+
+		if len(result.occurrencesByQuery[queryKey]) >= s.maxOccurrencesPerSub {
+			if !cappedOccurrenceQueries[queryKey] {
+				cappedOccurrenceQueries[queryKey] = true
+				slog.WarnContext(ctx, "reached maximum occurrences per subscription limit",
+					"repo", repoFullName, "query", queryKey, "max_occurrences", s.maxOccurrencesPerSub)
+			}
+			if !result.truncated {
+				result.truncated = true
+				result.truncationReason = truncationReasonMaxOccurrences
+			}
 
 			continue
 		}
 
-		filesScanned++
-		for _, d := range directives {
-			queryKey := strings.ToLower(strings.TrimSpace(d.TargetQuery))
-			if _, exists := triggersByQuery[queryKey]; !exists {
-				triggersByQuery[queryKey] = make(map[gcpspanner.SubscriptionTrigger]struct{})
-			}
-			spannerTrigger := gcpspanner.SubscriptionTrigger(d.Trigger)
-			triggersByQuery[queryKey][spannerTrigger] = struct{}{}
-
-			occurrencesByQuery[queryKey] = append(occurrencesByQuery[queryKey], gcpspanner.SubscriptionOccurrence{
+		result.occurrencesByQuery[queryKey] = append(result.occurrencesByQuery[queryKey],
+			gcpspanner.SubscriptionOccurrence{
 				FilePath:       d.FilePath,
 				LineNumber:     int64(d.LineNumber),
 				CommentSnippet: d.RawSnippet,
 			})
-		}
 	}
-
-	return occurrencesByQuery, triggersByQuery, filesScanned, nil
 }
 
 func (s *Scanner) buildSubscriptions(
 	task codescantaskv1.CodeScanTaskEvent,
 	vcsProvider gcpspanner.VCSProvider,
-	occurrencesByQuery map[string][]gcpspanner.SubscriptionOccurrence,
-	triggersByQuery map[string]map[gcpspanner.SubscriptionTrigger]struct{},
-) ([]gcpspanner.CodeSubscriptionInput, gcpspanner.ScanStatus) {
+	scanRes tarballScanResult,
+) subscriptionBuildResult {
 	scanStatus := gcpspanner.ScanStatusSuccess
-	subscriptions := make([]gcpspanner.CodeSubscriptionInput, 0, len(occurrencesByQuery))
+	useAdditiveSync := scanRes.incompleteRepoScan
+	truncationReason := scanRes.truncationReason
+	if scanRes.truncated {
+		scanStatus = gcpspanner.ScanStatusTruncated
+	}
 
-	for queryKey, occurrences := range occurrencesByQuery {
-		if len(subscriptions) >= MaxSubscriptionsPerRepo {
+	queryKeys := make([]string, 0, len(scanRes.occurrencesByQuery))
+	for queryKey := range scanRes.occurrencesByQuery {
+		queryKeys = append(queryKeys, queryKey)
+	}
+	slices.Sort(queryKeys)
+
+	capLen := min(len(queryKeys), s.maxSubscriptionsPerRepo)
+	subscriptions := make([]gcpspanner.CodeSubscriptionInput, 0, capLen)
+
+	for _, queryKey := range queryKeys {
+		if len(subscriptions) >= s.maxSubscriptionsPerRepo {
 			scanStatus = gcpspanner.ScanStatusTruncated
+			useAdditiveSync = true
+			if truncationReason == "" || truncationReason == truncationReasonMaxOccurrences {
+				truncationReason = truncationReasonMaxSubscriptions
+			}
 
 			break
 		}
 
-		triggersMap := triggersByQuery[queryKey]
+		triggersMap := scanRes.triggersByQuery[queryKey]
 		triggers := make([]gcpspanner.SubscriptionTrigger, 0, len(triggersMap))
 		for t := range triggersMap {
 			triggers = append(triggers, t)
@@ -346,11 +504,52 @@ func (s *Scanner) buildSubscriptions(
 			RepositoryFullName: task.RepositoryFullName,
 			TargetQuery:        queryKey,
 			Triggers:           triggers,
-			Occurrences:        occurrences,
+			Occurrences:        scanRes.occurrencesByQuery[queryKey],
 		})
 	}
 
-	return subscriptions, scanStatus
+	return subscriptionBuildResult{
+		subscriptions:    subscriptions,
+		scanStatus:       scanStatus,
+		useAdditiveSync:  useAdditiveSync,
+		truncationReason: truncationReason,
+	}
+}
+
+// isTransientStreamError classifies tarball streaming failures as transient (retryable via NACK)
+// vs. permanent (corrupt archive headers/checksums that will fail identically on retry).
+func isTransientStreamError(err error) bool {
+	if errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) || errors.Is(err, tar.ErrHeader) {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+
+	var netErr net.Error
+
+	return errors.As(err, &netErr)
+}
+
+func (s *Scanner) syncSubscriptions(
+	ctx context.Context,
+	vcsProvider gcpspanner.VCSProvider,
+	repoID string,
+	subscriptions []gcpspanner.CodeSubscriptionInput,
+	useAdditiveSync bool,
+) error {
+	if useAdditiveSync {
+		return s.spannerSyncer.SynchronizeRepositoryCodeSubscriptionsAdditive(
+			ctx, vcsProvider, repoID, subscriptions,
+		)
+	}
+
+	return s.spannerSyncer.SynchronizeRepositoryCodeSubscriptions(
+		ctx, vcsProvider, repoID, subscriptions,
+	)
 }
 
 // ProcessTask handles streaming tarball scanning and Spanner subscription synchronization.
@@ -424,23 +623,27 @@ func (s *Scanner) ProcessTask(ctx context.Context, task codescantaskv1.CodeScanT
 		_ = archiveStream.Close()
 	}()
 
-	occurrencesByQuery, triggersByQuery, filesScanned, scanErr := s.scanTarballStream(scanCtx, archiveStream)
+	scanRes, scanErr := s.scanTarballStream(scanCtx, task.RepositoryFullName, archiveStream)
 	if scanErr != nil {
 		slog.ErrorContext(ctx, "failed to scan repository tarball", "error", scanErr, "repo", task.RepositoryFullName)
 		s.recordFailedScanLog(ctx, task, now, fmt.Sprintf("failed to scan tarball: %v", scanErr))
+		if isTransientStreamError(scanErr) {
+			return fmt.Errorf("%w: failed to scan tarball: %w", event.ErrTransientFailure, scanErr)
+		}
 
 		return scanErr
 	}
 
-	subscriptions, scanStatus := s.buildSubscriptions(task, vcsProvider, occurrencesByQuery, triggersByQuery)
+	buildRes := s.buildSubscriptions(task, vcsProvider, scanRes)
 
 	var directivesFound int64
-	for _, sub := range subscriptions {
+	for _, sub := range buildRes.subscriptions {
 		directivesFound += int64(len(sub.Occurrences))
 	}
 
-	if syncErr := s.spannerSyncer.SynchronizeRepositoryCodeSubscriptions(
-		ctx, vcsProvider, task.VCSRepositoryID, subscriptions); syncErr != nil {
+	if syncErr := s.syncSubscriptions(
+		ctx, vcsProvider, task.VCSRepositoryID, buildRes.subscriptions, buildRes.useAdditiveSync,
+	); syncErr != nil {
 		slog.ErrorContext(ctx, "failed to synchronize code subscriptions", "error", syncErr, "repo", task.RepositoryFullName)
 		s.recordFailedScanLog(ctx, task, now, fmt.Sprintf("spanner sync error: %v", syncErr))
 
@@ -453,8 +656,8 @@ func (s *Scanner) ProcessTask(ctx context.Context, task codescantaskv1.CodeScanT
 		VCSRepositoryID: task.VCSRepositoryID,
 		CommitSHA:       task.CommitSHA,
 		Branch:          task.Branch,
-		ScanStatus:      scanStatus,
-		FilesScanned:    filesScanned,
+		ScanStatus:      buildRes.scanStatus,
+		FilesScanned:    scanRes.filesScanned,
 		DirectivesFound: directivesFound,
 		ErrorMessage:    nil,
 		ScannedAt:       now,
@@ -466,10 +669,11 @@ func (s *Scanner) ProcessTask(ctx context.Context, task codescantaskv1.CodeScanT
 
 	slog.InfoContext(ctx, "successfully scanned repository",
 		"repo", task.RepositoryFullName,
-		"files_scanned", filesScanned,
-		"subscriptions_synced", len(subscriptions),
+		"files_scanned", scanRes.filesScanned,
+		"subscriptions_synced", len(buildRes.subscriptions),
 		"directives_found", directivesFound,
-		"status", scanStatus)
+		"status", buildRes.scanStatus,
+		"truncation_reason", buildRes.truncationReason)
 
 	return nil
 }
