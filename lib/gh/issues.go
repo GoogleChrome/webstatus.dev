@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/google/go-github/v79/github"
 )
@@ -29,6 +30,26 @@ var (
 	// ErrNilIssueRequest indicates a nil IssueRequest was provided.
 	ErrNilIssueRequest = errors.New("nil issue request provided")
 )
+
+func isIssueCreateRateLimit(resp *github.Response, err error) bool {
+	if IsRateLimitError(err) {
+		return true
+	}
+	if resp == nil || resp.Response == nil {
+		return false
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return true
+	}
+	if resp.StatusCode != http.StatusForbidden {
+		return false
+	}
+	if resp.Header.Get(headerRateLimitRemaining) == "0" || resp.Header.Get(headerRetryAfter) != "" {
+		return true
+	}
+
+	return strings.Contains(strings.ToLower(err.Error()), "rate limit")
+}
 
 // CreateIssue creates a new issue in the target repository.
 func (c *Client) CreateIssue(
@@ -42,7 +63,7 @@ func (c *Client) CreateIssue(
 
 	issue, resp, err := c.issuesClient.Create(ctx, owner, repo, req)
 	if err != nil {
-		if resp != nil && (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) {
+		if isIssueCreateRateLimit(resp, err) {
 			return nil, errors.Join(err, ErrSecondaryRateLimit)
 		}
 
