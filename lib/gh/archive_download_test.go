@@ -17,11 +17,17 @@ package gh
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
+	"net/url"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/go-github/v79/github"
 )
 
 // TestArchiveDownloadTransportUsesFreshHTTP1Connections verifies that archive downloads use
@@ -91,4 +97,112 @@ func TestWithArchiveHTTPClient(t *testing.T) {
 	if original.httpClient != nil {
 		t.Fatal("WithArchiveHTTPClient must not modify the original client")
 	}
+}
+
+func newSignedArchiveTestClient(t *testing.T, srv *httptest.Server, archivePath, queryValue string) *Client {
+	t.Helper()
+
+	signedURL, err := url.Parse(srv.URL + archivePath + "?token=" + queryValue + "&sig=ignored")
+	if err != nil {
+		t.Fatalf("failed to parse signed archive URL: %v", err)
+	}
+
+	repoMock := &mockTarballRepoClient{
+		getArchiveLinkFunc: func(
+			_ context.Context, _, _ string, _ github.ArchiveFormat,
+			_ *github.RepositoryContentGetOptions, _ int,
+		) (*url.URL, *github.Response, error) {
+			return signedURL, nil, nil
+		},
+	}
+
+	return &Client{
+		repoClient:   repoMock,
+		gitClient:    nil,
+		issuesClient: nil,
+		appsClient:   nil,
+		httpClient:   srv.Client(),
+	}
+}
+
+func assertArchiveErrorRedacted(t *testing.T, err error, queryValue, archivePath string) {
+	t.Helper()
+
+	if strings.Contains(err.Error(), queryValue) || strings.Contains(err.Error(), "token=") {
+		t.Errorf("expected signed token to be redacted from error, got: %s", err.Error())
+	}
+	if archivePath != "" && !strings.Contains(err.Error(), archivePath) {
+		t.Errorf("expected archive path %q to remain in error, got: %s", archivePath, err.Error())
+	}
+}
+
+func TestDownloadTarballRedactsSignedTokenFromErrors(t *testing.T) {
+	t.Parallel()
+
+	const queryValue = "GHSAT0TESTVALUE12345"
+	const archivePath = "/owner/repo/legacy.tar.gz/main"
+
+	t.Run("httpClient Do timeout error redacts token and preserves deadline error", func(t *testing.T) {
+		t.Parallel()
+
+		srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			<-r.Context().Done()
+		}))
+		defer srv.Close()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+
+		stream, err := newSignedArchiveTestClient(t, srv, archivePath, queryValue).
+			DownloadTarball(ctx, "owner", "repo", "main")
+		if err == nil {
+			_ = stream.Close()
+			t.Fatal("expected timeout error, got nil")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("expected context.DeadlineExceeded in error chain, got: %v", err)
+		}
+		assertArchiveErrorRedacted(t, err, queryValue, archivePath)
+	})
+
+	t.Run("non-200 404 redacts token and preserves permanent client classification", func(t *testing.T) {
+		t.Parallel()
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		defer srv.Close()
+
+		stream, err := newSignedArchiveTestClient(t, srv, archivePath, queryValue).
+			DownloadTarball(context.Background(), "owner", "repo", "main")
+		if err == nil {
+			_ = stream.Close()
+			t.Fatal("expected 404 error, got nil")
+		}
+		if !IsPermanentClientError(err) || IsRateLimitError(err) {
+			t.Errorf("unexpected error classification for 404 (err: %v)", err)
+		}
+		assertArchiveErrorRedacted(t, err, queryValue, archivePath)
+	})
+
+	t.Run("non-200 429 redacts token and preserves rate-limit classification", func(t *testing.T) {
+		t.Parallel()
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer srv.Close()
+
+		stream, err := newSignedArchiveTestClient(t, srv, archivePath, queryValue).
+			DownloadTarball(context.Background(), "owner", "repo", "main")
+		if err == nil {
+			_ = stream.Close()
+			t.Fatal("expected 429 error, got nil")
+		}
+		if !IsRateLimitError(err) || IsPermanentClientError(err) {
+			t.Errorf("unexpected error classification for 429 (err: %v)", err)
+		}
+		assertArchiveErrorRedacted(t, err, queryValue, archivePath)
+	})
 }

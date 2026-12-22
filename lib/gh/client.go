@@ -23,6 +23,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/google/go-github/v79/github"
@@ -226,7 +227,7 @@ func (c *Client) DownloadTarball(
 			// 403 "Repository access blocked" or a 404) would be retried forever.
 			//nolint:exhaustruct // Only Response and Message required for error classification
 			ghErr := &github.ErrorResponse{
-				Response: resp.Response,
+				Response: sanitizeHTTPResponseForError(resp.Response),
 				Message:  err.Error(),
 			}
 
@@ -262,12 +263,12 @@ func (c *Client) DownloadTarball(
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, archiveURL.String(), nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create tarball request: %w", err)
+		return nil, fmt.Errorf("failed to create tarball request: %w", sanitizeURLError(err))
 	}
 
 	httpResp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to download tarball stream: %w", err)
+		return nil, fmt.Errorf("failed to download tarball stream: %w", sanitizeURLError(err))
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
@@ -275,12 +276,71 @@ func (c *Client) DownloadTarball(
 
 		//nolint:exhaustruct // Only StatusCode and Message required for error classification
 		return nil, fmt.Errorf("failed to download tarball: %w", &github.ErrorResponse{
-			Response: httpResp,
+			Response: sanitizeHTTPResponseForError(httpResp),
 			Message:  fmt.Sprintf("unexpected HTTP status %d", httpResp.StatusCode),
 		})
 	}
 
 	return httpResp.Body, nil
+}
+
+// sanitizeArchiveURLString strips query parameters, fragments, and userinfo from an archive URL so
+// short-lived signed download tokens (e.g. codeload ?token=...) are never formatted into errors.
+func sanitizeArchiveURLString(rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		if idx := strings.IndexAny(rawURL, "?#"); idx >= 0 {
+			return rawURL[:idx]
+		}
+
+		return rawURL
+	}
+
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	parsed.ForceQuery = false
+	parsed.User = nil
+
+	return parsed.String()
+}
+
+// sanitizeURLError redacts query parameters and fragments from *url.Error while preserving the
+// underlying error chain for errors.Is / errors.As callers.
+func sanitizeURLError(err error) error {
+	var urlErr *url.Error
+	if !errors.As(err, &urlErr) {
+		return err
+	}
+
+	return &url.Error{
+		Op:  urlErr.Op,
+		URL: sanitizeArchiveURLString(urlErr.URL),
+		Err: urlErr.Err,
+	}
+}
+
+// sanitizeHTTPResponseForError returns a shallow copy of resp whose Request.URL has query strings,
+// fragments, and userinfo stripped while preserving StatusCode and Header for error classification.
+func sanitizeHTTPResponseForError(resp *http.Response) *http.Response {
+	if resp == nil {
+		return nil
+	}
+
+	sanitizedResp := *resp
+	if sanitizedResp.Request != nil {
+		sanitizedReq := *sanitizedResp.Request
+		if sanitizedReq.URL != nil {
+			sanitizedURL := *sanitizedReq.URL
+			sanitizedURL.RawQuery = ""
+			sanitizedURL.Fragment = ""
+			sanitizedURL.ForceQuery = false
+			sanitizedURL.User = nil
+			sanitizedReq.URL = &sanitizedURL
+		}
+		sanitizedResp.Request = &sanitizedReq
+	}
+
+	return &sanitizedResp
 }
 
 // UserGitHubClient is a client that receives a token from a user that has installed our GitHub App.
