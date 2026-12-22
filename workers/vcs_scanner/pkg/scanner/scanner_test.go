@@ -517,6 +517,17 @@ func TestProcessTaskTruncatedByLimitsUsesAdditiveSync(t *testing.T) {
 			}),
 			configure: func(s *Scanner) { s.maxDecompressedArchiveBytes = 2048 },
 		},
+		{
+			name: "max_decompressed_bytes_in_parser",
+			archive: createOrderedTarGzArchive([]struct {
+				name    string
+				content []byte
+			}{
+				{name: "a.ts", content: []byte("// TODO(baseline/popover): a\n")},
+				{name: "b.ts", content: []byte("// " + strings.Repeat("x", 4096) + "\n")},
+			}),
+			configure: func(s *Scanner) { s.maxDecompressedArchiveBytes = 2048 },
+		},
 	}
 
 	for _, tc := range testCases {
@@ -537,7 +548,7 @@ func TestProcessTaskTruncatedByLimitsUsesAdditiveSync(t *testing.T) {
 	}
 }
 
-func TestProcessTaskTruncatedByMaxOccurrencesUsesAdditiveSync(t *testing.T) {
+func TestProcessTaskMaxOccurrencesCappedStillUsesFullSync(t *testing.T) {
 	t.Parallel()
 
 	content := strings.Join([]string{
@@ -555,9 +566,112 @@ func TestProcessTaskTruncatedByMaxOccurrencesUsesAdditiveSync(t *testing.T) {
 	if err := s.ProcessTask(context.Background(), sampleTask()); err != nil {
 		t.Fatalf("ProcessTask failed: %v", err)
 	}
-	assertTruncatedAdditiveSync(t, syncer, "max_occurrences")
+	if syncer.usedAdditiveSync {
+		t.Error("expected full sync when only max_occurrences is hit (all files and distinct queries scanned)")
+	}
+	if len(syncer.scanLogs) != 1 || syncer.scanLogs[0].ScanStatus != gcpspanner.ScanStatusTruncated {
+		t.Fatalf("expected TRUNCATED scan log for max_occurrences, got %+v", syncer.scanLogs)
+	}
 	if len(syncer.syncedSubs) != 1 || len(syncer.syncedSubs[0].Occurrences) != 2 {
 		t.Fatalf("expected 1 subscription with 2 occurrences, got %+v", syncer.syncedSubs)
+	}
+}
+
+func TestProcessTaskMaxOccurrencesCombinedWithRepoCapsUsesAdditiveSync(t *testing.T) {
+	t.Parallel()
+
+	t.Run("max_occurrences_and_max_files", func(t *testing.T) {
+		t.Parallel()
+
+		archive := createOrderedTarGzArchive([]struct {
+			name    string
+			content []byte
+		}{
+			{
+				name: "a.ts",
+				content: []byte(strings.Join([]string{
+					"// TODO(baseline/popover): one",
+					"// TODO(baseline/popover): two",
+				}, "\n")),
+			},
+			{name: "b.ts", content: []byte("// TODO(baseline/subgrid): b\n")},
+		})
+		fetcher := &mockTarballFetcher{archiveData: archive, err: nil}
+		//nolint:exhaustruct // Zero-valued mock.
+		syncer := &mockSpannerSyncer{}
+		s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
+		s.maxOccurrencesPerSub = 1
+		s.maxScannedFiles = 1
+
+		if err := s.ProcessTask(context.Background(), sampleTask()); err != nil {
+			t.Fatalf("ProcessTask failed: %v", err)
+		}
+		assertTruncatedAdditiveSync(t, syncer, "max_occurrences+max_files")
+	})
+
+	t.Run("max_occurrences_and_max_subscriptions", func(t *testing.T) {
+		t.Parallel()
+
+		content := strings.Join([]string{
+			"// TODO(baseline/alpha): one",
+			"// TODO(baseline/alpha): two",
+			"// TODO(baseline/beta): one",
+		}, "\n")
+		archive := createTarGzArchive(map[string][]byte{"a.ts": []byte(content)})
+		//nolint:exhaustruct // Zero-valued mock.
+		syncer := &mockSpannerSyncer{}
+		s := NewScanner(nil, func(_ string) TarballFetcher {
+			return &mockTarballFetcher{archiveData: archive, err: nil}
+		}, syncer)
+		s.maxOccurrencesPerSub = 1
+		s.maxSubscriptionsPerRepo = 1
+
+		scanRes, err := s.scanTarballStream(context.Background(), "owner/repo", bytes.NewReader(archive))
+		if err != nil {
+			t.Fatalf("scanTarballStream failed: %v", err)
+		}
+		buildRes := s.buildSubscriptions(sampleTask(), gcpspanner.VCSProviderGitHub, scanRes)
+		if !buildRes.useAdditiveSync {
+			t.Error("expected useAdditiveSync=true when max_subscriptions is hit after max_occurrences")
+		}
+		if buildRes.truncationReason != truncationReasonMaxSubscriptions {
+			t.Errorf("truncationReason = %q, want %q", buildRes.truncationReason, truncationReasonMaxSubscriptions)
+		}
+	})
+}
+
+func TestProcessTaskOversizedBlobSkippedWithoutTrippingCaps(t *testing.T) {
+	t.Parallel()
+
+	archive := createOrderedTarGzArchive([]struct {
+		name    string
+		content []byte
+	}{
+		{name: "dist/bundle.js", content: bytes.Repeat([]byte("a"), 512)},
+		{name: "src/app.ts", content: []byte("// TODO(baseline/popover): ok\n")},
+	})
+	fetcher := &mockTarballFetcher{archiveData: archive, err: nil}
+	//nolint:exhaustruct // Zero-valued mock.
+	syncer := &mockSpannerSyncer{}
+	s := NewScanner(nil, func(_ string) TarballFetcher { return fetcher }, syncer)
+	s.maxBlobSizeBytes = 128
+	s.maxScanTotalBytes = 256
+	s.maxScannedFiles = 1
+
+	if err := s.ProcessTask(context.Background(), sampleTask()); err != nil {
+		t.Fatalf("ProcessTask failed: %v", err)
+	}
+	if syncer.usedAdditiveSync {
+		t.Error("expected full sync when oversized blob is skipped before cap checks")
+	}
+	if len(syncer.scanLogs) != 1 || syncer.scanLogs[0].ScanStatus != gcpspanner.ScanStatusSuccess {
+		t.Fatalf("expected SUCCESS scan log, got %+v", syncer.scanLogs)
+	}
+	if syncer.scanLogs[0].FilesScanned != 1 {
+		t.Errorf("FilesScanned = %d, want 1", syncer.scanLogs[0].FilesScanned)
+	}
+	if len(syncer.syncedSubs) != 1 || syncer.syncedSubs[0].TargetQuery != "id:popover" {
+		t.Fatalf("expected [id:popover] synced, got %+v", syncer.syncedSubs)
 	}
 }
 
@@ -629,6 +743,10 @@ func TestProcessTaskStreamErrorClassification(t *testing.T) {
 	})
 	truncatedArchive := validArchive[:len(validArchive)/2]
 
+	// Build a valid gzip payload with a corrupted CRC32 trailer to trigger gzip.ErrChecksum.
+	corruptChecksumArchive := slices.Clone(validArchive)
+	corruptChecksumArchive[len(corruptChecksumArchive)-6] ^= 0xFF
+
 	testCases := []struct {
 		name          string
 		stream        io.ReadCloser
@@ -640,9 +758,19 @@ func TestProcessTaskStreamErrorClassification(t *testing.T) {
 			wantTransient: false,
 		},
 		{
+			name:          "corrupt gzip checksum trailer is permanent",
+			stream:        io.NopCloser(bytes.NewReader(corruptChecksumArchive)),
+			wantTransient: false,
+		},
+		{
 			name:          "corrupt tar header inside valid gzip is permanent",
 			stream:        io.NopCloser(bytes.NewReader(corruptTarBuf.Bytes())),
 			wantTransient: false,
+		},
+		{
+			name:          "empty 0-byte archive stream (io.EOF) is transient",
+			stream:        io.NopCloser(bytes.NewReader(nil)),
+			wantTransient: true,
 		},
 		{
 			name:          "truncated gzip stream (ErrUnexpectedEOF) is transient",
@@ -676,5 +804,127 @@ func TestProcessTaskStreamErrorClassification(t *testing.T) {
 					gotTransient, tc.wantTransient, err)
 			}
 		})
+	}
+}
+
+type statefulSpannerSyncer struct {
+	subs map[string]gcpspanner.CodeSubscriptionInput
+}
+
+func (m *statefulSpannerSyncer) SynchronizeRepositoryCodeSubscriptions(
+	_ context.Context,
+	_ gcpspanner.VCSProvider,
+	_ string,
+	desired []gcpspanner.CodeSubscriptionInput,
+) error {
+	next := make(map[string]gcpspanner.CodeSubscriptionInput, len(desired))
+	for _, sub := range desired {
+		next[sub.TargetQuery] = sub
+	}
+	m.subs = next
+
+	return nil
+}
+
+func (m *statefulSpannerSyncer) SynchronizeRepositoryCodeSubscriptionsAdditive(
+	_ context.Context,
+	_ gcpspanner.VCSProvider,
+	_ string,
+	desired []gcpspanner.CodeSubscriptionInput,
+) error {
+	if m.subs == nil {
+		m.subs = make(map[string]gcpspanner.CodeSubscriptionInput, len(desired))
+	}
+	for _, sub := range desired {
+		m.subs[sub.TargetQuery] = sub
+	}
+
+	return nil
+}
+
+func (m *statefulSpannerSyncer) InsertCodeSubscriptionScanLog(
+	_ context.Context,
+	_ gcpspanner.CodeSubscriptionScanLog,
+) error {
+	return nil
+}
+
+func TestProcessTaskMultiStepPartialUpdatesAndHealing(t *testing.T) {
+	t.Parallel()
+
+	var currentArchive []byte
+	syncer := &statefulSpannerSyncer{subs: nil}
+	s := NewScanner(nil, func(_ string) TarballFetcher {
+		return &mockTarballFetcher{archiveData: currentArchive, err: nil}
+	}, syncer)
+
+	// Step 1 (Full scan): discover popover and subgrid.
+	currentArchive = createOrderedTarGzArchive([]struct {
+		name    string
+		content []byte
+	}{
+		{name: "a.ts", content: []byte("// TODO(baseline/popover): line1\n")},
+		{name: "b.ts", content: []byte("// TODO(baseline/subgrid): line1\n")},
+	})
+	if err := s.ProcessTask(context.Background(), sampleTask()); err != nil {
+		t.Fatalf("step 1 full scan failed: %v", err)
+	}
+	if len(syncer.subs) != 2 {
+		t.Fatalf("step 1: got %d subs, want 2", len(syncer.subs))
+	}
+
+	// Step 2 (Truncated additive scan with repo edits): popover moves to line 2, dialog added, b.ts past cutoff.
+	s.maxScannedFiles = 1
+	currentArchive = createOrderedTarGzArchive([]struct {
+		name    string
+		content []byte
+	}{
+		{name: "a.ts", content: []byte("\n// TODO(baseline/popover): line2\n// TODO(baseline/dialog): new\n")},
+		{name: "b.ts", content: []byte("// TODO(baseline/subgrid): line1\n")},
+	})
+	if err := s.ProcessTask(context.Background(), sampleTask()); err != nil {
+		t.Fatalf("step 2 partial scan failed: %v", err)
+	}
+	if len(syncer.subs) != 3 {
+		t.Fatalf("step 2: got %d subs, want 3 (popover updated, dialog added, subgrid preserved)", len(syncer.subs))
+	}
+	if gotLine := syncer.subs["id:popover"].Occurrences[0].LineNumber; gotLine != 2 {
+		t.Errorf("step 2: popover line = %d, want 2", gotLine)
+	}
+	if _, ok := syncer.subs["id:subgrid"]; !ok {
+		t.Error("step 2: expected unvisited id:subgrid to remain active during truncated scan")
+	}
+
+	// Step 3 (Truncated additive scan with 0 directives before cutoff): preserves all existing subs.
+	currentArchive = createOrderedTarGzArchive([]struct {
+		name    string
+		content []byte
+	}{
+		{name: "0.ts", content: []byte("export const x = 1;\n")},
+		{name: "a.ts", content: []byte("// TODO(baseline/popover): line2\n")},
+	})
+	if err := s.ProcessTask(context.Background(), sampleTask()); err != nil {
+		t.Fatalf("step 3 empty-prefix partial scan failed: %v", err)
+	}
+	if len(syncer.subs) != 3 {
+		t.Fatalf("step 3: got %d subs, want 3 preserved on empty additive scan", len(syncer.subs))
+	}
+
+	// Step 4 (Full scan healing): subgrid removed from repo -> obsoleted by full sync.
+	s.maxScannedFiles = MaxScannedFiles
+	currentArchive = createOrderedTarGzArchive([]struct {
+		name    string
+		content []byte
+	}{
+		{name: "a.ts", content: []byte("// TODO(baseline/popover): line2\n// TODO(baseline/dialog): new\n")},
+	})
+	if err := s.ProcessTask(context.Background(), sampleTask()); err != nil {
+		t.Fatalf("step 4 full healing scan failed: %v", err)
+	}
+	if len(syncer.subs) != 2 {
+		t.Fatalf("step 4: got %d subs, want 2 after full healing scan", len(syncer.subs))
+	}
+	if _, ok := syncer.subs["id:subgrid"]; ok {
+		t.Error("step 4: expected removed id:subgrid to be obsoleted on full scan")
 	}
 }
