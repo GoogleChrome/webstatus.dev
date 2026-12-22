@@ -36,7 +36,7 @@ resource "google_monitoring_alert_policy" "dlq_non_empty" {
       threshold_value = 0
 
       aggregations {
-        alignment_period   = "300s"
+        alignment_period   = "60s"
         per_series_aligner = "ALIGN_MAX"
       }
     }
@@ -83,5 +83,53 @@ resource "google_monitoring_alert_policy" "queue_latency" {
 
   documentation {
     content = "The oldest message in the queue is > 10 minutes old. Verify that the workers (EventProducer, PushDelivery, EmailWorker, VCS Scanner, GitHub Issue Delivery) are running and healthy."
+  }
+}
+
+# ==========================================
+# 3. Critical: Dead Letter Forwarding Failures
+# ==========================================
+# Triggers if Pub/Sub fails to forward an undeliverable message to its dead-letter topic
+# with a non-transient error (e.g., permission_denied or not_found). Transient RPC errors
+# (unavailable, deadline_exceeded) are excluded because Pub/Sub retries forwarding on the
+# next delivery attempt. Without this alert, broken DLQ IAM silently causes messages to
+# retry past max_delivery_attempts until message_retention_duration expires.
+
+resource "google_monitoring_alert_policy" "dlq_forwarding_failure" {
+  display_name = "Pub/Sub DLQ Forwarding Failure (${var.env_id})"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "Dead-letter forwarding error"
+    condition_threshold {
+      filter = join(" AND ", [
+        "resource.type=\"pubsub_subscription\"",
+        "metric.type=\"pubsub.googleapis.com/subscription/dead_letter_message_count\"",
+        "metric.label.response_code != \"success\"",
+        "metric.label.response_code != \"unavailable\"",
+        "metric.label.response_code != \"deadline_exceeded\"",
+        "resource.label.subscription_id = one_of(${join(", ", [for s in values(local.dead_letter_source_subscriptions) : "\"${s}\""])})"
+      ])
+
+      duration        = "0s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+
+      aggregations {
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+        group_by_fields = [
+          "resource.label.subscription_id",
+          "metric.label.response_code",
+        ]
+      }
+    }
+  }
+
+  notification_channels = var.notification_channel_ids
+
+  documentation {
+    content = "Pub/Sub failed to forward a message to its dead-letter topic (check metric.label.response_code, e.g. permission_denied or not_found). Verify that the Pub/Sub service agent has roles/pubsub.publisher on the dead-letter topic and roles/pubsub.subscriber on the source subscription, and that the dead-letter topic exists."
   }
 }
