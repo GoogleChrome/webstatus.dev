@@ -95,7 +95,7 @@ export class WebstatusOverviewContent extends LitElement {
   @property({type: Object})
   savedSearch?: UserSavedSearch;
 
-  @consume({context: apiClientContext})
+  @consume({context: apiClientContext, subscribe: true})
   @state()
   apiClient?: APIClient;
 

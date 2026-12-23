@@ -186,8 +186,9 @@ export abstract class WebstatusLineChartPanel<S> extends LitElement {
    * @consume
    * @type {APIClient}
    */
-  @consume({context: apiClientContext})
-  apiClient!: APIClient;
+  @consume({context: apiClientContext, subscribe: true})
+  @state()
+  apiClient?: APIClient;
 
   @consume({context: themeContext, subscribe: true})
   @state()

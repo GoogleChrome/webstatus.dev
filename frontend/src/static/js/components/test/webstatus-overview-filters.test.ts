@@ -22,6 +22,7 @@ import {
   html,
   waitUntil,
 } from '@open-wc/testing';
+import {TaskStatus} from '@lit/task';
 import '../webstatus-overview-filters.js';
 import sinon from 'sinon';
 
@@ -119,5 +120,48 @@ describe('downloadCSV', () => {
     ).to.be.true;
     expect(getAllFeaturesStub.calledOnce).to.be.true;
     toastStub.restore();
+  });
+
+  it('should export CSV when apiClient arrives after initial mount', async () => {
+    const apiClient = new APIClient('');
+    const getAllFeaturesStub = sinon.stub(apiClient, 'getAllFeatures');
+    getAllFeaturesStub.resolves([]);
+    const downloadCSVStub = sinon.stub(CSVUtils, 'downloadCSV').resolves();
+
+    try {
+      const filterComponent = await fixture<WebstatusOverviewFilters>(
+        html`<webstatus-overview-filters
+          .location=${{search: ''}}
+        ></webstatus-overview-filters>`,
+      );
+      await filterComponent.updateComplete;
+      expect(filterComponent.allFeaturesFetcher).to.be.undefined;
+
+      const downloadButton =
+        filterComponent.shadowRoot?.querySelector<HTMLButtonElement>(
+          '#export-to-csv-button',
+        );
+      assert.exists(downloadButton);
+      expect(downloadButton.disabled).to.be.true;
+
+      filterComponent.apiClient = apiClient;
+      await filterComponent.updateComplete;
+      expect(downloadButton.disabled).to.be.false;
+      downloadButton.click();
+
+      await waitUntil(
+        () => filterComponent.exportDataStatus === TaskStatus.COMPLETE,
+        'Export data status failed to complete after late apiClient arrival',
+      );
+      expect(getAllFeaturesStub.calledOnce).to.be.true;
+      expect(downloadCSVStub.calledOnce).to.be.true;
+
+      filterComponent.apiClient = undefined;
+      await filterComponent.updateComplete;
+      expect(filterComponent.allFeaturesFetcher).to.be.undefined;
+      expect(downloadButton.disabled).to.be.true;
+    } finally {
+      downloadCSVStub.restore();
+    }
   });
 });

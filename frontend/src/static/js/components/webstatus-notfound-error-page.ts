@@ -21,7 +21,7 @@ import {GITHUB_REPO_ISSUE_LINK} from '../utils/constants.js';
 import {getSearchQuery, formatFeaturePageUrl} from '../utils/urls.js';
 import {consume} from '@lit/context';
 import {APIClient, apiClientContext} from '../contexts/api-client-context.js';
-import {Task} from '@lit/task';
+import {Task, initialState} from '@lit/task';
 
 import {Toast} from '../utils/toast.js';
 
@@ -29,49 +29,50 @@ type SimilarFeature = {name: string; url: string};
 
 @customElement('webstatus-notfound-error-page')
 export class WebstatusNotFoundErrorPage extends LitElement {
-  _similarResults?: Task<[APIClient, string], SimilarFeature[]>;
+  _similarResults?: Task<[APIClient | undefined, string], SimilarFeature[]>;
 
   @property({type: Object})
   location!: {search: string}; // Set by router.
 
-  @consume({context: apiClientContext})
+  @consume({context: apiClientContext, subscribe: true})
   @state()
-  apiClient!: APIClient;
+  apiClient?: APIClient;
 
   constructor() {
     super();
-    this._similarResults = new Task<[APIClient, string], SimilarFeature[]>(
-      this,
-      {
-        args: () => [this.apiClient, getSearchQuery(this.location)],
-        task: async ([apiClient, featureId]) => {
-          if (!featureId) return [];
-          try {
-            const response = await apiClient.getFeatures(
-              featureId,
-              undefined,
-              undefined,
-              0,
-              5,
-            );
-            const data = response.data;
-            return Array.isArray(data)
-              ? data.map(f => ({
-                  name: f.name,
-                  url: formatFeaturePageUrl(f),
-                }))
-              : [];
-          } catch (error) {
-            const message =
-              error instanceof Error
-                ? error.message
-                : 'An unknown error occurred';
-            await new Toast().toast(message, 'danger', 'exclamation-triangle');
-            return [];
-          }
-        },
+    this._similarResults = new Task<
+      [APIClient | undefined, string],
+      SimilarFeature[]
+    >(this, {
+      args: () => [this.apiClient, getSearchQuery(this.location)],
+      task: async ([apiClient, featureId]) => {
+        if (!featureId) return [];
+        if (!apiClient) return initialState;
+        try {
+          const response = await apiClient.getFeatures(
+            featureId,
+            undefined,
+            undefined,
+            0,
+            5,
+          );
+          const data = response.data;
+          return Array.isArray(data)
+            ? data.map(f => ({
+                name: f.name,
+                url: formatFeaturePageUrl(f),
+              }))
+            : [];
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : 'An unknown error occurred';
+          await new Toast().toast(message, 'danger', 'exclamation-triangle');
+          return [];
+        }
       },
-    );
+    });
   }
 
   static get styles(): CSSResultGroup {

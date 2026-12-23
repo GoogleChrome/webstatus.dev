@@ -16,6 +16,7 @@
 
 import {
   LitElement,
+  type PropertyValueMap,
   type TemplateResult,
   CSSResultGroup,
   css,
@@ -183,14 +184,21 @@ export class WebstatusOverviewFilters extends LitElement {
     navigateToUrl(newUrl);
   }
 
-  protected firstUpdated(): void {
-    if (this.apiClient !== undefined) {
+  protected override willUpdate(
+    changedProperties: PropertyValueMap<this>,
+  ): void {
+    if (changedProperties.has('apiClient')) {
+      const apiClient = this.apiClient;
+      if (apiClient === undefined) {
+        this.allFeaturesFetcher = undefined;
+        return;
+      }
       // Perform any initializations once the apiClient is passed to us via context.
       // TODO. allFeaturesFetcher should be moved to a separate task.
       this.allFeaturesFetcher = () => {
         const sort = getSortSpec(this.location);
         const wptMetricView = getWPTMetricView(this.location);
-        return this.apiClient!.getAllFeatures(
+        return apiClient.getAllFeatures(
           savedSearchHelpers.getCurrentQuery(this.appBookmarkInfo),
           isFeatureSortOrderType(sort) ? sort : undefined,
           isWPTMetricViewType(wptMetricView) ? wptMetricView : undefined,
@@ -473,7 +481,10 @@ export class WebstatusOverviewFilters extends LitElement {
         id="export-to-csv-button"
         @click=${handleExportToCSV}
         ?loading=${this.exportDataStatus === TaskStatus.PENDING}
-        ?disabled=${this.exportDataStatus === TaskStatus.PENDING}
+        ?disabled=${
+          this.exportDataStatus === TaskStatus.PENDING ||
+          this.allFeaturesFetcher === undefined
+        }
       >
         <sl-icon slot="prefix" name="download"></sl-icon>
         Export to CSV

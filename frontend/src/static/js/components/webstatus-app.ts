@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import {provide} from '@lit/context';
+import {ContextRoot, provide} from '@lit/context';
 import {type Router} from '@vaadin/router';
 import {
   type CSSResultGroup,
@@ -35,6 +35,8 @@ import './webstatus-services-container.js';
 
 @customElement('webstatus-app')
 export class WebstatusApp extends LitElement {
+  private readonly contextRoot = new ContextRoot();
+
   @query('webstatus-page')
   pageElement?: LitElement;
 
@@ -66,6 +68,16 @@ export class WebstatusApp extends LitElement {
         }
       `,
     ];
+  }
+
+  override connectedCallback(): void {
+    this.contextRoot.attach(this);
+    super.connectedCallback();
+  }
+
+  override disconnectedCallback(): void {
+    this.contextRoot.detach(this);
+    super.disconnectedCallback();
   }
 
   firstUpdated(): void {

@@ -19,9 +19,10 @@ import {
   FetchFunctionConfig,
   WebstatusLineChartPanel,
 } from './webstatus-line-chart-panel.js';
-import {Task} from '@lit/task';
+import {Task, initialState} from '@lit/task';
 import {TemplateResult, html, nothing} from 'lit';
 import {
+  type APIClient,
   BROWSER_ID_TO_COLOR,
   BROWSER_ID_TO_LABEL,
   BrowsersParameter,
@@ -67,6 +68,7 @@ export class WebstatusFeatureUsageChartPanel extends WebstatusLineChartPanel<Bro
   }
 
   private _createFetchFunctionConfigs(
+    apiClient: APIClient,
     featureId: string,
     startDate: Date,
     endDate: Date,
@@ -74,7 +76,7 @@ export class WebstatusFeatureUsageChartPanel extends WebstatusLineChartPanel<Bro
     return this.series.map(browser => ({
       label: BROWSER_ID_TO_LABEL[browser],
       fetchFunction: () =>
-        this.apiClient.getChromeDailyUsageStats(featureId, startDate, endDate),
+        apiClient.getChromeDailyUsageStats(featureId, startDate, endDate),
       timestampExtractor: (dataPoint: ChromeUsageStat): Date =>
         new Date(dataPoint.timestamp),
       valueExtractor: (dataPoint: ChromeUsageStat): number =>
@@ -88,21 +90,34 @@ export class WebstatusFeatureUsageChartPanel extends WebstatusLineChartPanel<Bro
 
   createLoadingTask(): Task {
     return new Task(this, {
-      args: (): [Date, Date, string] => [
+      args: (): [APIClient | undefined, Date, Date, string] => [
+        this.apiClient,
         this.dataFetchStartDate,
         this.dataFetchEndDate,
         this.featureId,
       ],
-      task: async ([startDate, endDate, featureId]: [Date, Date, string]) => {
+      task: async ([apiClient, startDate, endDate, featureId]: [
+        APIClient | undefined,
+        Date,
+        Date,
+        string,
+      ]) => {
         if (
+          apiClient === undefined ||
           featureId === undefined ||
           startDate === undefined ||
           endDate === undefined
         )
-          return;
+          return initialState;
         await this._populateDataForChart<ChromeUsageStat>(
-          this._createFetchFunctionConfigs(featureId, startDate, endDate),
+          this._createFetchFunctionConfigs(
+            apiClient,
+            featureId,
+            startDate,
+            endDate,
+          ),
         );
+        return undefined;
       },
     });
   }

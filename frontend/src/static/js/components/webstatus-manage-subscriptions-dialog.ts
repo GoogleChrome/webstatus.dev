@@ -15,7 +15,7 @@
  */
 
 import {consume} from '@lit/context';
-import {Task} from '@lit/task';
+import {Task, initialState} from '@lit/task';
 import {LitElement, html, css, TemplateResult, nothing} from 'lit';
 import {customElement, property, query, state} from 'lit/decorators.js';
 import {apiClientContext} from '../contexts/api-client-context.js';
@@ -122,9 +122,9 @@ type ActionState =
 export class ManageSubscriptionsDialog extends LitElement {
   _loadingTask: Task;
 
-  @consume({context: apiClientContext})
+  @consume({context: apiClientContext, subscribe: true})
   @state()
-  apiClient!: APIClient;
+  apiClient?: APIClient;
 
   @consume({context: firebaseUserContext, subscribe: true})
   @state()
@@ -325,18 +325,28 @@ export class ManageSubscriptionsDialog extends LitElement {
     this._loadingTask = new Task(this, {
       args: () => [
         this.apiClient,
+        this.userContext,
         this.savedSearchId,
         this.subscriptionId,
         this.open,
       ],
-      task: async ([apiClient, savedSearchId, _subscriptionId, open]) => {
+      task: async ([
+        apiClient,
+        userContext,
+        savedSearchId,
+        _subscriptionId,
+        open,
+      ]) => {
         // _subscriptionId is included in args to ensure the task re-runs if
         // the subscriptionId property changes, which is crucial for "Unsubscribe Mode".
         // It is prefixed with an underscore to indicate it's intentionally unused in the task body.
-        if (!open || !apiClient || !this.userContext) {
-          return;
+        if (!open) {
+          return undefined;
         }
-        const token = await this.userContext.user.getIdToken();
+        if (!apiClient || !userContext) {
+          return initialState;
+        }
+        const token = await userContext.user.getIdToken();
 
         const promises = [];
         promises.push(
@@ -371,6 +381,7 @@ export class ManageSubscriptionsDialog extends LitElement {
             this._switchChannel(subToEdit.channel_id);
           }
         }
+        return undefined;
       },
     });
   }
@@ -389,6 +400,7 @@ export class ManageSubscriptionsDialog extends LitElement {
         @sl-hide=${() => this.dispatchEvent(new SubscriptionDialogCloseEvent())}
       >
         ${this._loadingTask.render({
+          initial: () => html`<sl-spinner></sl-spinner>`,
           pending: () => html`<sl-spinner></sl-spinner>`,
           complete: () => this.renderContent(),
           error: e => html`Error: ${e}`,
@@ -630,7 +642,12 @@ export class ManageSubscriptionsDialog extends LitElement {
   }
 
   private async _handleSave() {
-    if (!this.userContext || !this.isDirty || !this._activeChannelId) {
+    if (
+      !this.userContext ||
+      !this.apiClient ||
+      !this.isDirty ||
+      !this._activeChannelId
+    ) {
       return;
     }
     this._actionState = {phase: 'saving'};
@@ -705,7 +722,7 @@ export class ManageSubscriptionsDialog extends LitElement {
   private async _handleDelete() {
     const subscriptionIdToDelete =
       this.subscriptionId || this._subscription?.id;
-    if (!subscriptionIdToDelete || !this.userContext) {
+    if (!subscriptionIdToDelete || !this.userContext || !this.apiClient) {
       return;
     }
     this._actionState = {phase: 'deleting'};
