@@ -457,12 +457,8 @@ test.describe('Saved Searches on Overview Page', () => {
     await page.goto(`${BASE_URL}/stats`);
     await waitForSidebarLoaded(page);
 
-    const sidebarSearchItem = page.locator(
-      'webstatus-sidebar-menu sl-tree-item',
-      {hasText: USER1_SEARCH1.name},
-    );
-    const sidebarEditPencil = sidebarSearchItem.locator(
-      '.saved-search-edit-link',
+    const sidebarEditPencil = page.locator(
+      `webstatus-sidebar-menu .saved-search-edit-link[href*="${USER1_SEARCH1.id}"]`,
     );
     await expect(sidebarEditPencil).toBeVisible();
 
