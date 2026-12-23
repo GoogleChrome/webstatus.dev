@@ -45,9 +45,10 @@ describe('WebstatusStatsMissingOneImplChartPanel', () => {
       testHtml`<webstatus-stats-missing-one-impl-chart-panel
       .startDate=${startDate}
       .endDate=${endDate}
+      .apiClient=${apiClientStub}
       ></webstatus-stats-missing-one-impl-chart-panel>`,
     );
-    el.apiClient = apiClientStub;
+    await el._task?.taskComplete;
     await el.updateComplete;
   });
 
@@ -360,5 +361,47 @@ describe('WebstatusStatsMissingOneImplChartPanel', () => {
       ['firefox', 'safari'],
       new Date('2024-01-01'),
     );
+  });
+
+  it('re-runs point-selected task when apiClient arrives after a point is clicked', async () => {
+    apiClientStub.getMissingOneImplementationFeatures.resolves([
+      {feature_id: 'grid'},
+    ]);
+    apiClientStub.getAllFeatures.resolves([]);
+
+    const latePanel = await fixture<WebstatusStatsMissingOneImplChartPanel>(
+      testHtml`<webstatus-stats-missing-one-impl-chart-panel
+        .startDate=${startDate}
+        .endDate=${endDate}
+      ></webstatus-stats-missing-one-impl-chart-panel>`,
+    );
+    await latePanel.updateComplete;
+
+    const pointSelectedEvent: ChartSelectPointEvent = new CustomEvent(
+      'point-selected',
+      {
+        detail: {
+          label: 'Chrome',
+          timestamp: new Date('2024-01-01'),
+          value: 1,
+        },
+        bubbles: true,
+      },
+    );
+    const {task} = latePanel.createPointSelectedTask(pointSelectedEvent);
+    expect(task).to.exist;
+    await latePanel.updateComplete;
+    expect(
+      apiClientStub.getMissingOneImplementationFeatures.callCount,
+    ).to.equal(0);
+
+    latePanel.apiClient = apiClientStub;
+    await latePanel.updateComplete;
+    await task?.taskComplete;
+    await latePanel.updateComplete;
+
+    expect(
+      apiClientStub.getMissingOneImplementationFeatures.callCount,
+    ).to.equal(1);
   });
 });

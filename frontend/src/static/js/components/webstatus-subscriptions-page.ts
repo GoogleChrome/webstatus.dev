@@ -16,7 +16,7 @@
 
 import {LitElement, html, TemplateResult, css} from 'lit';
 import {customElement, state, property} from 'lit/decorators.js';
-import {Task} from '@lit/task';
+import {Task, initialState} from '@lit/task';
 import {consume} from '@lit/context';
 import {APIClient, CHANNEL_TYPE_RSS} from '../api/client.js';
 import {apiClientContext} from '../contexts/api-client-context.js';
@@ -124,9 +124,9 @@ export class SubscriptionsPage extends LitElement {
     }
   }
 
-  @consume({context: apiClientContext})
+  @consume({context: apiClientContext, subscribe: true})
   @state()
-  apiClient!: APIClient;
+  apiClient?: APIClient;
 
   @consume({context: firebaseUserContext, subscribe: true})
   @state()
@@ -164,7 +164,7 @@ export class SubscriptionsPage extends LitElement {
       args: () => [this.apiClient, this.userContext],
       task: async ([apiClient, userContext]) => {
         if (!apiClient || !userContext) {
-          return;
+          return initialState;
         }
         const token = await userContext.user.getIdToken();
 
@@ -177,6 +177,7 @@ export class SubscriptionsPage extends LitElement {
         this._notificationChannels = new Map(
           notificationChannels.map(nc => [nc.id, nc]),
         );
+        return undefined;
       },
     });
   }
@@ -207,6 +208,7 @@ export class SubscriptionsPage extends LitElement {
     return html`
       <h1>My Subscriptions</h1>
       ${this._loadingTask.render({
+        initial: () => this.renderSkeleton(),
         pending: () => this.renderSkeleton(),
         complete: () => this.renderSubscriptions(),
         error: e => html`Error: ${e}`,

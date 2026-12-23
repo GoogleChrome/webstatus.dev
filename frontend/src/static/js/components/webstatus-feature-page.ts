@@ -15,7 +15,7 @@
  */
 
 import {consume} from '@lit/context';
-import {Task} from '@lit/task';
+import {Task, initialState} from '@lit/task';
 import {type TemplateResult, html, CSSResultGroup, css, nothing} from 'lit';
 import {customElement, state} from 'lit/decorators.js';
 import {ifDefined} from 'lit/directives/if-defined.js';
@@ -71,9 +71,9 @@ export class FeaturePage extends BaseChartsPage {
 
   _loadingMetadataTask: Task;
 
-  @consume({context: apiClientContext})
+  @consume({context: apiClientContext, subscribe: true})
   @state()
-  apiClient!: APIClient;
+  apiClient?: APIClient;
 
   @state()
   featureSupport = new Map<string, Array<WPTRunMetric>>();
@@ -305,7 +305,7 @@ export class FeaturePage extends BaseChartsPage {
       args: () => [this.apiClient, this.featureId],
       task: async ([apiClient, featureId]) => {
         if (!apiClient || !featureId) {
-          return Promise.reject('api client and/or featureId not set');
+          return initialState;
         }
         const viewInUrl = getWPTMetricView(this.location);
         const wptMetricView: FeatureWPTMetricViewType = isWPTMetricViewType(
@@ -335,11 +335,6 @@ export class FeaturePage extends BaseChartsPage {
         // FeatureMovedError is now handled in the task, so it won't appear here.
         if (error instanceof NotFoundError) {
           const queryParam = this.featureId ? `?q=${this.featureId}` : '';
-
-          // TODO: cannot use navigateToUrl because it creates a
-          // circular dependency.
-          // For now use the window href and revisit when navigateToUrl
-          // is move to another location.
           window.location.href = `/errors-404/feature-not-found${queryParam}`;
         } else if (error instanceof FeatureGoneSplitError) {
           const newFeatureIds = error.newFeatureIds.join(',');
@@ -356,9 +351,10 @@ export class FeaturePage extends BaseChartsPage {
     this._loadingMetadataTask = new Task(this, {
       args: () => [this.apiClient, this.featureId],
       task: async ([apiClient, featureId]) => {
-        if (apiClient && featureId) {
-          this.featureMetadata = await apiClient.getFeatureMetadata(featureId);
+        if (!apiClient || !featureId) {
+          return initialState;
         }
+        this.featureMetadata = await apiClient.getFeatureMetadata(featureId);
         return this.featureMetadata;
       },
     });

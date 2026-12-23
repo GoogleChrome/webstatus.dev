@@ -15,9 +15,10 @@
  */
 
 import {customElement, property} from 'lit/decorators.js';
-import {Task} from '@lit/task';
+import {Task, initialState} from '@lit/task';
 import {TemplateResult, html, nothing} from 'lit';
 import {
+  type APIClient,
   BROWSER_ID_TO_COLOR,
   BROWSER_ID_TO_LABEL,
   BrowsersParameter,
@@ -75,6 +76,7 @@ export class WebstatusFeatureWPTProgressChartPanel extends WebstatusLineChartTab
   }
 
   private _createFetchFunctionConfigs(
+    apiClient: APIClient,
     startDate: Date,
     endDate: Date,
     featureId: string,
@@ -84,7 +86,7 @@ export class WebstatusFeatureWPTProgressChartPanel extends WebstatusLineChartTab
       browsers.map(browser => ({
         label: BROWSER_ID_TO_LABEL[browser],
         fetchFunction: () =>
-          this.apiClient.getFeatureStatsByBrowserAndChannel(
+          apiClient.getFeatureStatsByBrowserAndChannel(
             featureId,
             browser,
             this.featureSupportChannel,
@@ -103,26 +105,36 @@ export class WebstatusFeatureWPTProgressChartPanel extends WebstatusLineChartTab
 
   createLoadingTask(): Task {
     return new Task(this, {
-      args: (): [Date, Date, string, FeatureWPTMetricViewType] => [
+      args: (): [
+        APIClient | undefined,
+        Date,
+        Date,
+        string,
+        FeatureWPTMetricViewType,
+      ] => [
+        this.apiClient,
         this.dataFetchStartDate,
         this.dataFetchEndDate,
         this.featureId,
         this.testView,
       ],
-      task: async ([startDate, endDate, featureId, testView]: [
+      task: async ([apiClient, startDate, endDate, featureId, testView]: [
+        APIClient | undefined,
         Date,
         Date,
         string,
         FeatureWPTMetricViewType,
       ]) => {
         if (
+          apiClient === undefined ||
           featureId === undefined ||
           startDate === undefined ||
           endDate === undefined ||
           testView === undefined
         )
-          return;
+          return initialState;
         const fetchFunctionConfigs = this._createFetchFunctionConfigs(
+          apiClient,
           startDate,
           endDate,
           featureId,
@@ -145,6 +157,7 @@ export class WebstatusFeatureWPTProgressChartPanel extends WebstatusLineChartTab
             ]),
           ),
         );
+        return undefined;
       },
     });
   }

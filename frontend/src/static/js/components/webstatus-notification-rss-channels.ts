@@ -33,9 +33,9 @@ type SubscriptionResponse = components['schemas']['SubscriptionResponse'];
 
 @customElement('webstatus-notification-rss-channels')
 export class WebstatusNotificationRssChannels extends LitElement {
-  @consume({context: apiClientContext})
+  @consume({context: apiClientContext, subscribe: true})
   @state()
-  apiClient!: APIClient;
+  apiClient?: APIClient;
 
   @consume({context: firebaseUserContext, subscribe: true})
   @state()
@@ -111,7 +111,9 @@ export class WebstatusNotificationRssChannels extends LitElement {
   }
 
   private async _confirmDelete() {
-    if (!this.userContext || !this._subscriptionToDelete) return;
+    if (!this.userContext || !this.apiClient || !this._subscriptionToDelete) {
+      return;
+    }
 
     this._isDeletingId = this._subscriptionToDelete.id;
     try {
@@ -158,10 +160,12 @@ export class WebstatusNotificationRssChannels extends LitElement {
                         <span class="name">${sub.subscribable.name}</span>
                         <span class="url"
                           >${
-                            new URL(
-                              `${this.apiClient.getBaseUrl()}/v1/subscriptions/${sub.id}/rss`,
-                              window.location.origin,
-                            ).href
+                            this.apiClient
+                              ? new URL(
+                                  `${this.apiClient.getBaseUrl()}/v1/subscriptions/${sub.id}/rss`,
+                                  window.location.origin,
+                                ).href
+                              : ''
                           }</span
                         >
                       </div>
