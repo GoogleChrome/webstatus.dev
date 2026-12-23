@@ -14,8 +14,7 @@
  * limitations under the License.
  */
 
-import {ContextRoot, provide} from '@lit/context';
-import {type Router} from '@vaadin/router';
+import {ContextRoot} from '@lit/context';
 import {
   type CSSResultGroup,
   LitElement,
@@ -23,12 +22,13 @@ import {
   css,
   html,
 } from 'lit';
-import {customElement, property, query} from 'lit/decorators.js';
+import {customElement, property} from 'lit/decorators.js';
+import {keyed} from 'lit/directives/keyed.js';
 
 import {type AppSettings} from '../../../common/app-settings.js';
-import {routerContext} from '../contexts/router-context.js';
 import {SHARED_STYLES} from '../css/shared-css.js';
-import {initRouter} from '../utils/app-router.js';
+import {AppRouterController} from '../utils/app-router.js';
+import {renderPage} from './page-renderers.js';
 import './webstatus-header.js';
 import './webstatus-page.js';
 import './webstatus-services-container.js';
@@ -36,13 +36,7 @@ import './webstatus-services-container.js';
 @customElement('webstatus-app')
 export class WebstatusApp extends LitElement {
   private readonly contextRoot = new ContextRoot();
-
-  @query('webstatus-page')
-  pageElement?: LitElement;
-
-  @provide({context: routerContext})
-  // TODO(https://github.com/GoogleChrome/webstatus.dev/issues/2020): Remove after moving away from vaadin/router.
-  router?: Router;
+  private readonly router = new AppRouterController(this);
 
   @property({type: Object})
   settings!: AppSettings;
@@ -80,20 +74,15 @@ export class WebstatusApp extends LitElement {
     super.disconnectedCallback();
   }
 
-  firstUpdated(): void {
-    if (this.pageElement !== null) {
-      void initRouter(this.pageElement!).then((router: Router) => {
-        this.router = router;
-      });
-    }
-  }
-
-  protected render(): TemplateResult {
+  protected override render(): TemplateResult {
     return html`
       <webstatus-services-container class="vbox" .settings="${this.settings}">
         <webstatus-header></webstatus-header>
         <webstatus-page class="halign-stretch valign-stretch">
-          <slot></slot>
+          ${keyed(
+            this.router.location.pathname,
+            renderPage(this.router.routeId, this.router.location),
+          )}
         </webstatus-page>
       </webstatus-services-container>
     `;

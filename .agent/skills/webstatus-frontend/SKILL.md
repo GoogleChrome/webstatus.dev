@@ -33,8 +33,8 @@ For a technical breakdown of the Lit component hierarchy, frontend identity flow
 - **DO** use specialized child components (the "Context Bridge" pattern) to consume global context if high-level components (like `WebstatusHeader`) don't reliably subscribe to context changes due to slotting or complex rendering lifecycles.
 - **DO** use Shoelace semantic CSS variables (e.g., `--sl-color-neutral-0`) for themeable properties to ensure cross-browser inheritance (Firefox/WebKit) without relying on unsupported selectors like `:host-context`.
 - **DON'T** directly use Shoelace variables (starting with `--sl-`) in component stylesheets. **DO** use custom variables defined in `_theme-css.ts` (e.g., `--color-background`, `--table-padding`) that act as a project-specific abstraction layer.
-- **DO** type `routerContext` cleanly as `createContext<Router | undefined>('router')` without referencing `AnyObject` (`Router<AnyObject, AnyObject>`), as `@vaadin/router` v2.0+ removed `AnyObject`.
-- **DON'T** use `// @ts-ignore` to silence TypeScript warnings around decorated Lit properties (`@provide({context: routerContext})`). Properly type the property/context so it passes `tsc --noEmit` without `@typescript-eslint/ban-ts-comment` warnings.
+- **DO** declare routes in `frontend/src/common/routes.ts` (`APP_ROUTES`, using unique semantic `id`s and paths restricted to literal segments and `:param` placeholders) so the Node.js server (`frontend/src/server/server.ts`) and client `AppRouterController` (`frontend/src/static/js/utils/app-router.ts`) share identical matching logic, and add the matching renderer in `frontend/src/static/js/components/page-renderers.ts`.
+- **DON'T** use `// @ts-ignore` to silence TypeScript warnings around decorated Lit properties. Properly type properties and contexts so they pass `tsc --noEmit` without `@typescript-eslint/ban-ts-comment` warnings.
 - **DON'T** add redundant `as Type[]` assertions (`@typescript-eslint/no-unnecessary-type-assertion`) when assigning API data from `openapi-fetch` client helpers that already infer the paginated return type.
 
 ## Testing & Linting

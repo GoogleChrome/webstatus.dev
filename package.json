@@ -35,11 +35,7 @@
     "uri-js": "npm:uri-js-replace",
     "tmp": "0.2.7"
   },
-  "vaadin": {
-    "disableUsageStatistics": true
-  },
   "allowScripts": {
-    "@vaadin/vaadin-usage-statistics": false,
     "@firebase/util@1.15.1": true,
     "esbuild@0.27.7": true,
     "protobufjs@7.6.5": true

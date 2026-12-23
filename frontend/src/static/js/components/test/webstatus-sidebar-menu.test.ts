@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+import '@shoelace-style/shoelace/dist/components/icon/icon.js';
+import '@shoelace-style/shoelace/dist/components/tree/tree.js';
+import '@shoelace-style/shoelace/dist/components/tree-item/tree-item.js';
 import {expect, fixture, html} from '@open-wc/testing';
 import sinon from 'sinon';
 import {WebstatusSidebarMenu} from '../webstatus-sidebar-menu.js';
