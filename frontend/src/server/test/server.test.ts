@@ -138,18 +138,6 @@ describe('frontend HTTP server', () => {
     assert.ok(server.keepAliveTimeout > 600_000);
   });
 
-  it('keeps APP_ROUTES restricted to literal segments and :param placeholders', () => {
-    const allowedPattern =
-      /^\/(?:(?:[a-z0-9-]+|:[A-Za-z][A-Za-z0-9_]*)(?:\/(?:[a-z0-9-]+|:[A-Za-z][A-Za-z0-9_]*))*)?$/;
-    for (const route of APP_ROUTES) {
-      assert.match(
-        route.path,
-        allowedPattern,
-        `Route "${route.path}" must only use literal segments and :param placeholders`,
-      );
-    }
-  });
-
   it('serves HTTP 200 with HTML shell for every route declared in APP_ROUTES', async () => {
     const samplePaths = APP_ROUTES.map(route =>
       route.path.replace(/:[^/]+/g, 'sample'),

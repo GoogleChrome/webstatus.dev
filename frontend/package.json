@@ -16,7 +16,7 @@
     "postinstall": "./scripts/postinstall.js",
     "start": "node dist/server/index.mjs",
     "cp-imgs": "mkdir -p build/public/img && cp -v -r src/static/img/* build/public/img && cp -v .postinstall/static/img/* build/public/img",
-    "test:server": "node --test --experimental-test-coverage --test-coverage-exclude='build/server/**/test/**' --test-coverage-lines=90 --test-coverage-branches=85 --test-coverage-functions=90 'build/server/**/test/*.test.js'",
+    "test:server": "node --test --experimental-test-coverage --test-coverage-exclude='build/**/test/**' --test-coverage-lines=90 --test-coverage-branches=85 --test-coverage-functions=90 'build/server/**/test/*.test.js' 'build/common/**/test/*.test.js'",
     "test": "BUILD_ENV=local npm run build && npm run cp-imgs && npm run test:server && wtr --coverage",
     "test:watch": "BUILD_ENV=local npm run build && concurrently -k --raw \"tsc --watch --preserveWatchOutput\"  \"wtr --watch --coverage\" "
   },
@@ -64,7 +64,6 @@
     "@lit/task": "^1.0.3",
     "@shoelace-style/shoelace": "^2.20.1",
     "@types/google.visualization": "^0.0.75",
-    "@vaadin/router": "2.0.0",
     "firebase": "^13.5.0",
     "lit": "^3.3.3",
     "openapi-fetch": "^0.17.0"

@@ -18,7 +18,7 @@ import {CSSResultGroup, LitElement, css, html} from 'lit';
 import {DateRange, getDateRange, updatePageUrl} from '../utils/urls.js';
 import {DateRangeChangeEvent} from './webstatus-form-date-range-picker.js';
 import './webstatus-form-date-range-picker.js';
-import {IndexedParams} from '@vaadin/router';
+import {type RouteParams} from '../../../common/routes.js';
 import {SHARED_STYLES} from '../css/shared-css.js';
 import {state} from 'lit/decorators.js';
 
@@ -54,7 +54,7 @@ export class BaseChartsPage extends LitElement {
   @state()
   endDate: Date = DEFAULT_END_DATE;
 
-  location!: {params: IndexedParams; search: string; pathname: string}; // Set by router.
+  location!: {params: RouteParams; search: string; pathname: string}; // Set by router.
 
   // Members that are used for testing with sinon.
   _getDateRange: (options: {search: string}) => DateRange = getDateRange;
