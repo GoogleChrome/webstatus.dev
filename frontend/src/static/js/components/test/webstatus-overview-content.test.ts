@@ -297,6 +297,142 @@ describe('WebstatusOverviewContent', () => {
       expect(promptDialog).to.exist;
       expect(promptDialog?.open).to.be.true;
     });
+
+    it('closes an open saved-search editor when navigation switches to a different saved search', async () => {
+      const otherUserSearch: UserSavedSearch = {
+        ...mockUserSearch,
+        id: 'user-456',
+        name: 'Other Search',
+        query: 'feature:grid',
+      };
+      const editor =
+        element.shadowRoot?.querySelector<WebstatusSavedSearchEditor>(
+          'webstatus-saved-search-editor',
+        );
+      if (!editor) {
+        throw new Error('Editor not found');
+      }
+      const closeSpy = sinon.spy(editor, 'close');
+
+      const getSavedSearchStub = sinon
+        .stub(savedSearchHelpers, 'getCurrentSavedSearch')
+        .returns({
+          scope: SavedSearchScope.UserSavedSearch,
+          value: mockUserSearch,
+        });
+      sinon.stub(savedSearchHelpers, 'getCurrentQuery').returns('feature:css');
+
+      element.location = {search: '?q=saved:user-123'};
+      element.appBookmarkInfo = {currentLocation: element.location};
+      await element.updateComplete;
+
+      void element.openSavedSearchDialog(
+        'edit',
+        mockUserSearch,
+        mockUserSearch.query,
+      );
+      await editor.updateComplete;
+      expect(editor.isOpen()).to.be.true;
+      expect(editor.savedSearch?.id).to.equal('user-123');
+
+      // Stripping edit_saved_search=true on the same search keeps the editor open.
+      element.location = {search: '?q=saved:user-123'};
+      element.appBookmarkInfo = {currentLocation: element.location};
+      await element.updateComplete;
+      expect(closeSpy.callCount).to.equal(0);
+      expect(editor.isOpen()).to.be.true;
+
+      // Navigating Back to a different saved search must close the open editor
+      // instead of rebinding it to the previous search's ID with stale inputs.
+      getSavedSearchStub.returns({
+        scope: SavedSearchScope.UserSavedSearch,
+        value: otherUserSearch,
+      });
+      element.location = {search: '?q=saved:user-456'};
+      element.appBookmarkInfo = {currentLocation: element.location};
+      await element.updateComplete;
+      await editor.updateComplete;
+
+      expect(closeSpy.callCount).to.equal(1);
+      expect(editor.isOpen()).to.be.false;
+    });
+
+    it('opens the saved-search editor on first mount when edit_saved_search=true and savedSearch is already loaded', async () => {
+      sinon.stub(savedSearchHelpers, 'getCurrentSavedSearch').returns({
+        scope: SavedSearchScope.UserSavedSearch,
+        value: mockUserSearch,
+      });
+      sinon.stub(savedSearchHelpers, 'getCurrentQuery').returns('feature:css');
+
+      const freshElement = new WebstatusOverviewContent();
+      freshElement.location = {
+        search: '?q=saved:user-123&edit_saved_search=true',
+      };
+      freshElement.appBookmarkInfo = {
+        currentLocation: freshElement.location,
+      };
+      freshElement._getOrigin = () => 'http://localhost';
+      const updatePageUrlSpy = sinon.spy(() => {
+        freshElement.location = {search: '?q=saved:user-123'};
+      });
+      freshElement._updatePageUrl = updatePageUrlSpy;
+
+      document.body.appendChild(freshElement);
+      try {
+        await freshElement.updateComplete;
+        const editor =
+          freshElement.shadowRoot?.querySelector<WebstatusSavedSearchEditor>(
+            'webstatus-saved-search-editor',
+          );
+        if (!editor) {
+          throw new Error('Editor not found');
+        }
+        await editor.updateComplete;
+
+        expect(updatePageUrlSpy.callCount).to.equal(1);
+        expect(editor.isOpen()).to.be.true;
+        expect(editor.operation).to.equal('edit');
+        expect(editor.savedSearch?.id).to.equal('user-123');
+      } finally {
+        freshElement.remove();
+      }
+    });
+
+    it('keeps an open save-new-search dialog open when late-arriving saved search data loads', async () => {
+      const editor =
+        element.shadowRoot?.querySelector<WebstatusSavedSearchEditor>(
+          'webstatus-saved-search-editor',
+        );
+      if (!editor) {
+        throw new Error('Editor not found');
+      }
+      const closeSpy = sinon.spy(editor, 'close');
+
+      const getSavedSearchStub = sinon
+        .stub(savedSearchHelpers, 'getCurrentSavedSearch')
+        .returns(undefined);
+      sinon.stub(savedSearchHelpers, 'getCurrentQuery').returns('');
+
+      element.location = {search: '?q=saved:user-123'};
+      element.appBookmarkInfo = {currentLocation: element.location};
+      await element.updateComplete;
+
+      void element.openSavedSearchDialog('save', undefined, 'feature:css');
+      await editor.updateComplete;
+      expect(editor.isOpen()).to.be.true;
+      expect(editor.operation).to.equal('save');
+
+      getSavedSearchStub.returns({
+        scope: SavedSearchScope.UserSavedSearch,
+        value: mockUserSearch,
+      });
+      element.appBookmarkInfo = {currentLocation: element.location};
+      await element.updateComplete;
+      await editor.updateComplete;
+
+      expect(closeSpy.callCount).to.equal(0);
+      expect(editor.isOpen()).to.be.true;
+    });
   });
 
   describe('Events & Interactions', () => {
@@ -317,6 +453,30 @@ describe('WebstatusOverviewContent', () => {
       );
 
       expect(dialogSpy).to.have.been.calledWith('edit', mockUserSearch, 'q');
+    });
+
+    it('triggers openSavedSearchDialog when open-saved-search-editor is dispatched on document', async () => {
+      const dialogSpy = sinon.spy(element, 'openSavedSearchDialog');
+      const eventDetail = {
+        type: 'edit',
+        savedSearch: mockUserSearch,
+        overviewPageQueryInput: mockUserSearch.query,
+      };
+
+      document.dispatchEvent(
+        new CustomEvent('open-saved-search-editor', {
+          detail: eventDetail,
+          bubbles: true,
+          composed: true,
+        }),
+      );
+
+      expect(dialogSpy.callCount).to.equal(1);
+      expect(dialogSpy.firstCall.args).to.deep.equal([
+        'edit',
+        mockUserSearch,
+        mockUserSearch.query,
+      ]);
     });
   });
 });

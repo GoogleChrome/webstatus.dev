@@ -15,7 +15,13 @@
  */
 
 import {test, expect, Page} from '@playwright/test';
-import {gotoOverviewPageUrl, loginAsUser, resetUserData} from './utils';
+import {
+  BASE_URL,
+  gotoOverviewPageUrl,
+  loginAsUser,
+  resetUserData,
+  waitForSidebarLoaded,
+} from './utils';
 
 function expectUrlsEqual(actualUrlStr: string, expectedUrlStr: string) {
   const actual = new URL(actualUrlStr);
@@ -444,6 +450,58 @@ test.describe('Saved Searches on Overview Page', () => {
     await expect(editorDialogLocator(page)).not.toBeVisible();
   });
 
+  test('Sidebar edit pencil opens editor on first click from another route and in place when active', async ({
+    page,
+  }) => {
+    await loginAsUser(page, USER1.username);
+    await page.goto(`${BASE_URL}/stats`);
+    await waitForSidebarLoaded(page);
+
+    const sidebarSearchItem = page.locator(
+      'webstatus-sidebar-menu sl-tree-item',
+      {hasText: USER1_SEARCH1.name},
+    );
+    const sidebarEditPencil = sidebarSearchItem.locator(
+      '.saved-search-edit-link',
+    );
+    await expect(sidebarEditPencil).toBeVisible();
+
+    // Cross-route click from /stats must navigate to the saved search, open the
+    // edit dialog on the first click, and strip edit_saved_search from the URL.
+    await sidebarEditPencil.click();
+    await page.waitForURL(
+      url =>
+        url.pathname === '/' &&
+        url.searchParams.get('q') === `saved:${USER1_SEARCH1.id}` &&
+        !url.searchParams.has('edit_saved_search'),
+    );
+    await expect(editorDialogLocator(page)).toBeVisible();
+    await expect(editorDialogLocator(page)).toHaveAttribute(
+      'label',
+      'Edit Saved Search',
+    );
+    await expect(editorNameInputLocator(page)).toHaveValue(USER1_SEARCH1.name);
+
+    await editorCancelButtonLocator(page).click();
+    await expect(editorDialogLocator(page)).not.toBeVisible();
+
+    // Clicking the sidebar pencil while that saved search is already active
+    // opens the dialog in place without pushing an extra history entry.
+    const historyLengthBefore = await page.evaluate(
+      () => window.history.length,
+    );
+    await sidebarEditPencil.click();
+    await expect(editorDialogLocator(page)).toBeVisible();
+    await expect(editorNameInputLocator(page)).toHaveValue(USER1_SEARCH1.name);
+    expect(page.url()).not.toContain('edit_saved_search=true');
+    expect(await page.evaluate(() => window.history.length)).toBe(
+      historyLengthBefore,
+    );
+
+    await editorCancelButtonLocator(page).click();
+    await expect(editorDialogLocator(page)).not.toBeVisible();
+  });
+
   test('Save dialog shows validation alert on invalid submission', async ({
     page,
   }) => {
@@ -607,6 +665,62 @@ test.describe('Saved Searches on Overview Page', () => {
       await expect(
         page.locator('sl-alert', {hasText: 'Subscription saved!'}),
       ).toBeVisible();
+    });
+
+    test('Back navigation closes open subscribe dialog and resets stale search state', async ({
+      page,
+    }) => {
+      await loginAsUser(page, USER1.username);
+      await gotoOverviewPageUrl(
+        page,
+        `${BASE_URL}?q=saved:${USER1_SEARCH2.id}`,
+      );
+      await page.waitForURL(
+        url => url.searchParams.get('q') === `saved:${USER1_SEARCH2.id}`,
+      );
+
+      // Navigate via sidebar link to USER1_SEARCH1 so Back returns to SEARCH2.
+      await page
+        .locator('webstatus-sidebar-menu a.saved-search-link', {
+          hasText: USER1_SEARCH1.name,
+        })
+        .click();
+      await page.waitForURL(
+        url => url.searchParams.get('q') === `saved:${USER1_SEARCH1.id}`,
+      );
+
+      await page.getByTestId('subscribe-button').click();
+      const dialog = page.locator('webstatus-manage-subscriptions-dialog');
+      await expect(
+        dialog.getByRole('heading', {name: 'Manage notifications'}),
+      ).toBeVisible();
+      await dialog.getByText('test.user.1@example.com').click();
+      await expect(
+        dialog.getByRole('button', {name: 'Delete Subscription'}),
+      ).toBeVisible();
+
+      // Navigating Back to USER1_SEARCH2 must close the open dialog.
+      await page.goBack();
+      await page.waitForURL(
+        url => url.searchParams.get('q') === `saved:${USER1_SEARCH2.id}`,
+      );
+      await expect(
+        dialog.getByRole('heading', {name: 'Manage notifications'}),
+      ).not.toBeVisible();
+
+      // Reopening Subscribe on USER1_SEARCH2 must start fresh with no stale
+      // channel selection or Delete Subscription button from USER1_SEARCH1.
+      await page.getByTestId('subscribe-button').click();
+      await expect(
+        dialog.getByRole('heading', {name: 'Manage notifications'}),
+      ).toBeVisible();
+      await expect(dialog).toContainText(USER1_SEARCH2.name);
+      await expect(dialog).toContainText(
+        'Please select a notification channel',
+      );
+      await expect(
+        dialog.getByRole('button', {name: 'Delete Subscription'}),
+      ).toHaveCount(0);
     });
   });
 

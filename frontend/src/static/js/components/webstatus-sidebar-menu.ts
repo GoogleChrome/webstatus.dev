@@ -37,6 +37,7 @@ import {
   ABOUT_PAGE_LINK,
   BookmarkOwnerRole,
   GlobalSavedSearch,
+  OpenSavedSearchEvent,
   UserSavedSearch,
 } from '../utils/constants.js';
 import {consume} from '@lit/context';
@@ -295,6 +296,36 @@ export class WebstatusSidebarMenu extends LitElement {
     `;
   }
 
+  private handleSavedSearchEditClick(
+    event: MouseEvent,
+    savedSearch: UserSavedSearch,
+    isQueryActive: boolean,
+  ): void {
+    if (
+      !isQueryActive ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.shiftKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    this.dispatchEvent(
+      new CustomEvent<OpenSavedSearchEvent>('open-saved-search-editor', {
+        detail: {
+          type: 'edit',
+          savedSearch,
+          overviewPageQueryInput: savedSearch.query,
+        },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   renderUserSavedSearch(
     savedSearch: UserSavedSearch,
     index: number,
@@ -334,6 +365,12 @@ export class WebstatusSidebarMenu extends LitElement {
                 label="Edit"
                 class="saved-search-edit-link"
                 href="${savedSearchEditUrl}"
+                @click=${(event: MouseEvent) =>
+                  this.handleSavedSearchEditClick(
+                    event,
+                    savedSearch,
+                    isQueryActive,
+                  )}
               ></sl-icon-button>`
             : nothing
         }

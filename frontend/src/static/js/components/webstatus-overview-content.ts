@@ -173,14 +173,25 @@ export class WebstatusOverviewContent extends LitElement {
     ];
   }
 
+  private readonly handleOpenSavedSearchEvent = (event: Event): void => {
+    if (event instanceof CustomEvent) {
+      void this.openSavedSearch(event);
+    }
+  };
+
   connectedCallback(): void {
     super.connectedCallback();
-    this.openSavedSearch = this.openSavedSearch.bind(this);
-    this.addEventListener('open-saved-search-editor', this.openSavedSearch);
+    document.addEventListener(
+      'open-saved-search-editor',
+      this.handleOpenSavedSearchEvent,
+    );
   }
 
   disconnectedCallback() {
-    this.removeEventListener('open-saved-search-editor', this.openSavedSearch);
+    document.removeEventListener(
+      'open-saved-search-editor',
+      this.handleOpenSavedSearchEvent,
+    );
     super.disconnectedCallback();
   }
 
@@ -212,14 +223,18 @@ export class WebstatusOverviewContent extends LitElement {
       const search = savedSearchHelpers.getCurrentSavedSearch(
         this.appBookmarkInfo,
       );
-      // Allow resetting of active search.
-      if (search === undefined) {
-        this.savedSearch = undefined;
+      const nextSavedSearch =
+        search?.scope === SavedSearchScope.UserSavedSearch
+          ? search.value
+          : undefined;
+      if (
+        this.savedSearchEditor?.isOpen() &&
+        this.savedSearchEditor.operation !== 'save' &&
+        this.savedSearchEditor.savedSearch?.id !== nextSavedSearch?.id
+      ) {
+        void this.savedSearchEditor.close();
       }
-      // If the search is a user search, store it. Ignore Global Saved Searches
-      if (search?.scope === SavedSearchScope.UserSavedSearch) {
-        this.savedSearch = search.value;
-      }
+      this.savedSearch = nextSavedSearch;
     }
   }
 
@@ -341,8 +356,6 @@ export class WebstatusOverviewContent extends LitElement {
       <webstatus-saved-search-editor
         .apiClient=${this.apiClient!}
         .userContext=${this.userContext!}
-        .savedSearch=${userSavedSearch?.value}
-        .location=${this.location}
       ></webstatus-saved-search-editor>
       <webstatus-login-prompt-dialog
         .open=${
