@@ -646,7 +646,13 @@ export class FeaturePage extends BaseChartsPage {
     if (status === undefined) return html``;
 
     const chipConfig = getBaselineChipConfig(status, this.feature.discouraged);
-    const sinceDate = this.feature?.baseline?.low_date;
+    // Each status has its own date: a widely available feature reached that
+    // status on high_date, 30 months after the low_date on which it became
+    // newly available.
+    const sinceDate =
+      status === 'widely'
+        ? this.feature.baseline?.high_date
+        : this.feature.baseline?.low_date;
 
     let badgeClass = 'limited';
     let iconSvg = this._renderCrossIcon();
