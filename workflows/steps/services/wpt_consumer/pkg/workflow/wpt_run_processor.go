@@ -37,6 +37,7 @@ type WPTRunProcessor struct {
 	resultsDownloader     ResultsDownloader
 	webFeaturesDataGetter WebFeaturesDataGetter
 	scoreStorer           WebFeatureWPTScoreStorer
+	migrationCount        atomic.Int64
 }
 
 // NewWPTRunProcessor constructs a WPTRunProcessor.
@@ -48,6 +49,7 @@ func NewWPTRunProcessor(
 		resultsDownloader:     resultsDownloader,
 		webFeaturesDataGetter: webFeaturesDataGetter,
 		scoreStorer:           scoreStorer,
+		migrationCount:        atomic.Int64{},
 	}
 }
 
@@ -75,7 +77,7 @@ type WebFeatureWPTScoreStorer interface {
 	GetAllMovedWebFeatures(ctx context.Context) (map[string]webdxfeaturetypes.FeatureMovedData, error)
 }
 
-func (w WPTRunProcessor) ProcessRun(
+func (w *WPTRunProcessor) ProcessRun(
 	ctx context.Context,
 	run shared.TestRun) error {
 
@@ -110,7 +112,7 @@ func (w WPTRunProcessor) ProcessRun(
 		return err
 	}
 
-	err = migrateWebFeaturesToMovedFeatures(ctx, movedWebFeatureMap, &webFeaturesData)
+	err = w.migrateWebFeaturesToMovedFeatures(ctx, movedWebFeatureMap, &webFeaturesData)
 	if err != nil {
 		return err
 	}
@@ -136,25 +138,20 @@ func (w WPTRunProcessor) ProcessRun(
 
 var ErrConflictMigratingFeatureKey = errors.New("conflict migrating feature key")
 
-// maxLoggedMovedFeatureKeyMigrations limits how many individual feature key migrations are logged
-// per job execution. Every run is scored against the same web features data, so logging every
-// migrated test for every run repeats the same lines thousands of times. The total count is logged
-// once at the end of the job instead (see MovedFeatureKeyMigrationCount).
+// All workers use the same manifest, so limit repeated warnings across the entire job.
 const maxLoggedMovedFeatureKeyMigrations = 5
 
-// movedFeatureKeyMigrations counts the feature key migrations made during this job execution.
-var movedFeatureKeyMigrations atomic.Int64
-
-// MovedFeatureKeyMigrationCount returns the number of feature key migrations made during this job
-// execution.
-func MovedFeatureKeyMigrationCount() int64 {
-	return movedFeatureKeyMigrations.Load()
+// LogMigrationSummary reports the total across all WPT runs after the workers finish.
+func (w *WPTRunProcessor) LogMigrationSummary(ctx context.Context) {
+	if count := w.migrationCount.Load(); count > 0 {
+		slog.WarnContext(ctx, "migrated feature keys for tests. Upstream WPT data should be updated.", "count", count)
+	}
 }
 
 // migrateWebFeaturesToMovedFeatures analyzes the moved features and updates the web features data
 // to ensure that any legacy feature identifiers are migrated to their new identifiers before scoring.
 // This function modifies the data in-place.
-func migrateWebFeaturesToMovedFeatures(
+func (w *WPTRunProcessor) migrateWebFeaturesToMovedFeatures(
 	ctx context.Context,
 	movedWebFeatures map[string]webdxfeaturetypes.FeatureMovedData,
 	// data is the web features data, structured as map[test-name]map[feature-id]interface{}.
@@ -186,7 +183,7 @@ func migrateWebFeaturesToMovedFeatures(
 
 					return ErrConflictMigratingFeatureKey
 				}
-				if movedFeatureKeyMigrations.Add(1) <= maxLoggedMovedFeatureKeyMigrations {
+				if w.migrationCount.Add(1) <= maxLoggedMovedFeatureKeyMigrations {
 					slog.WarnContext(ctx, "migrating feature key for test. Upstream WPT data should be updated.",
 						"test", testName,
 						"old_key", featureKey,

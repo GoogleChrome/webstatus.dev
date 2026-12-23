@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"reflect"
@@ -585,7 +584,8 @@ func TestMigrateWebFeaturesToMovedFeatures(t *testing.T) {
 				dataCopy[k] = innerCopy
 			}
 
-			err := migrateWebFeaturesToMovedFeatures(context.Background(), tc.movedFeatures, &dataCopy)
+			var processor WPTRunProcessor
+			err := processor.migrateWebFeaturesToMovedFeatures(context.Background(), tc.movedFeatures, &dataCopy)
 
 			if !errors.Is(err, tc.expectedErr) {
 				t.Errorf("expected error %v, got %v", tc.expectedErr, err)
@@ -602,27 +602,28 @@ func TestMigrateWebFeaturesToMovedFeaturesLogsFirstMigrationsOnly(t *testing.T) 
 	var buf bytes.Buffer
 	previousLogger := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
-	movedFeatureKeyMigrations.Store(0)
-	t.Cleanup(func() {
-		slog.SetDefault(previousLogger)
-		movedFeatureKeyMigrations.Store(0)
-	})
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
 
-	data := shared.WebFeaturesData{}
-	for i := range 7 {
-		data[fmt.Sprintf("test%d.html", i)] = map[string]any{"old-feature": nil}
-	}
+	var processor WPTRunProcessor
 	movedFeatures := map[string]webdxfeaturetypes.FeatureMovedData{
 		"old-feature": {RedirectTarget: "new-feature", Kind: webdxfeaturetypes.Moved},
 	}
-	if err := migrateWebFeaturesToMovedFeatures(context.Background(), movedFeatures, &data); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	for range 7 {
+		data := shared.WebFeaturesData{"test.html": {"old-feature": nil}}
+		if err := processor.migrateWebFeaturesToMovedFeatures(t.Context(), movedFeatures, &data); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if _, ok := data["test.html"]["new-feature"]; !ok {
+			t.Fatal("expected every run to migrate the feature, even after the log limit")
+		}
+	}
+	if got := strings.Count(buf.String(), "migrating feature key for test."); got != 5 {
+		t.Errorf("logged %d individual migrations, want 5", got)
 	}
 
-	if got := MovedFeatureKeyMigrationCount(); got != 7 {
-		t.Errorf("expected 7 migrations to be counted, got %d", got)
-	}
-	if got := strings.Count(buf.String(), "migrating feature key for test."); got != maxLoggedMovedFeatureKeyMigrations {
-		t.Errorf("expected %d migrations to be logged, got %d", maxLoggedMovedFeatureKeyMigrations, got)
+	buf.Reset()
+	processor.LogMigrationSummary(t.Context())
+	if !strings.HasSuffix(buf.String(), " count=7\n") {
+		t.Errorf("got summary %q, want a total of 7 migrations", buf.String())
 	}
 }

@@ -106,20 +106,19 @@ func main() {
 	// Worker Pool Setup
 	pool := workerpool.Pool[workflow.JobArguments]{}
 
-	processor := workflow.NewWPTJobProcessor(
-		wptfyi.NewHTTPClient(wptFyiHostname),
-		workflow.NewWPTRunsProcessor(
-			workflow.NewWPTRunProcessor(
-				workflow.NewHTTPResultsGetter(),
-				workflow.NewCacheableWebFeaturesDataGetter(
-					shared.NewGitHubWebFeaturesClient(ghClient),
-					localcache.NewLocalDataCache[string, shared.WebFeaturesData](
-						localcache.NestedMapCopier[shared.WebFeaturesData](),
-					),
-				),
-				spanneradapters.NewWPTWorkflowConsumer(spannerClient),
+	runProcessor := workflow.NewWPTRunProcessor(
+		workflow.NewHTTPResultsGetter(),
+		workflow.NewCacheableWebFeaturesDataGetter(
+			shared.NewGitHubWebFeaturesClient(ghClient),
+			localcache.NewLocalDataCache[string, shared.WebFeaturesData](
+				localcache.NestedMapCopier[shared.WebFeaturesData](),
 			),
 		),
+		spanneradapters.NewWPTWorkflowConsumer(spannerClient),
+	)
+	processor := workflow.NewWPTJobProcessor(
+		wptfyi.NewHTTPClient(wptFyiHostname),
+		workflow.NewWPTRunsProcessor(runProcessor),
 	)
 
 	startAt := time.Now().UTC().Add(-duration)
@@ -148,10 +147,7 @@ func main() {
 
 	// Job Execution and Error Handling
 	errs := pool.Start(ctx, numWorkers, processor, jobs)
-	if count := workflow.MovedFeatureKeyMigrationCount(); count > 0 {
-		slog.WarnContext(ctx, "migrated feature keys for tests. Only the first few were logged individually. "+
-			"Upstream WPT data should be updated.", "count", count)
-	}
+	runProcessor.LogMigrationSummary(ctx)
 	if len(errs) > 0 {
 		slog.ErrorContext(ctx, "workflow returned errors", "error", errors.Join(errs...))
 		os.Exit(1)
