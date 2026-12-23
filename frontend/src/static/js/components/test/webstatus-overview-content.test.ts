@@ -253,6 +253,7 @@ describe('WebstatusOverviewContent', () => {
 
       element.requestUpdate();
       await element.updateComplete;
+      await editor.updateComplete;
 
       expect(openSpy).to.have.been.calledOnce;
       expect(element._updatePageUrl).to.have.been.calledWith(
@@ -387,6 +388,9 @@ describe('WebstatusOverviewContent', () => {
         if (!editor) {
           throw new Error('Editor not found');
         }
+        // Wait for the editor's first render before stripping edit_saved_search
+        // so an in-flight route transition is not interrupted mid-mount.
+        expect(updatePageUrlSpy.callCount).to.equal(0);
         await editor.updateComplete;
 
         expect(updatePageUrlSpy.callCount).to.equal(1);

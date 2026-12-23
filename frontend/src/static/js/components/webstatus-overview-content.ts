@@ -282,7 +282,14 @@ export class WebstatusOverviewContent extends LitElement {
         this.savedSearch,
         this.savedSearch.query,
       );
-      this._updatePageUrl('', this.location, {edit_saved_search: false});
+      await this.savedSearchEditor.updateComplete;
+      if (
+        this.isConnected &&
+        this.location &&
+        this._getEditSavedSearch(this.location)
+      ) {
+        this._updatePageUrl('', this.location, {edit_saved_search: false});
+      }
     }
 
     if (
