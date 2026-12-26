@@ -528,6 +528,12 @@ export class FeaturePage extends BaseChartsPage {
     return wptLinkURL.toString();
   }
 
+  buildFeatureDefinitionLink(feature?: {feature_id: string}): string | null {
+    if (!feature?.feature_id) return null;
+    const id = encodeURIComponent(feature.feature_id);
+    return `https://github.com/web-platform-dx/web-features/blob/main/features/${id}.yml`;
+  }
+
   findCanIUseLink(data?: CanIUseData): string | null {
     // For now, only return a link if there is exactly one item.
     // For null or more than 1 item, return null.
@@ -881,6 +887,10 @@ export class FeaturePage extends BaseChartsPage {
             )}
             ${this.renderOffsiteLink('MDN', null)}
             ${this.renderOffsiteLink('CanIUse', canIUseLink)}
+            ${this.renderOffsiteLink(
+              'Web Features',
+              this.buildFeatureDefinitionLink(this.feature),
+            )}
             <webstatus-subscribe-button
               .savedSearchId=${
                 this.feature?.system_managed_saved_search_id ?? ''
