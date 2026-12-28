@@ -13,7 +13,7 @@
     "lib/gen/openapi/ts-webstatus.dev-backend-types"
   ],
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^22.9.0",
     "concurrently": "^10.0.7",
     "eslint-plugin-n": "^18.6.0",
