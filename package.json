@@ -19,7 +19,7 @@
     "eslint-plugin-n": "^18.6.0",
     "gts": "^7.0.0",
     "openapi-typescript": "7.13.0",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "quicktype": "26.0.0",
     "stylelint": "^18.1.0",
     "stylelint-config-standard": "^41.1.0"
