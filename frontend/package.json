@@ -50,7 +50,7 @@
     "eslint-plugin-promise": "^7.3.0",
     "lit-analyzer": "^2.0.2",
     "openapi-typescript-helpers": "^0.1.0",
-    "playwright": "^1.65.1",
+    "playwright": "^1.65.2",
     "prettier": "3.10.1",
     "rollup": "^4.70.0",
     "rollup-plugin-copy": "^3.5.0",
