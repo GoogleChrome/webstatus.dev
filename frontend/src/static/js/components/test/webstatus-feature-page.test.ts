@@ -98,6 +98,30 @@ describe('webstatus-feature-page', () => {
     expect(missingFeatureLink).to.eq(null);
   });
 
+  it('builds a source definition link for the current feature', async () => {
+    const link = el.buildFeatureDefinitionLink({
+      feature_id: 'declarative-shadow-dom',
+    });
+    expect(link).to.equal(
+      'https://github.com/web-platform-dx/web-features/blob/main/features/declarative-shadow-dom.yml',
+    );
+    expect(el.buildFeatureDefinitionLink()).to.equal(null);
+    expect(el.buildFeatureDefinitionLink({feature_id: ''})).to.equal(null);
+  });
+
+  it('renders the source definition link among the feature links', async () => {
+    el.feature = {feature_id: 'grid', name: 'Grid'};
+    const host = document.createElement('div');
+    render(el.renderWhenComplete(), host);
+    const links = Array.from(host.querySelectorAll('sl-button'));
+    const source = links.find(button =>
+      button.textContent?.includes('Web Features'),
+    );
+    expect(source?.getAttribute('href')).to.equal(
+      'https://github.com/web-platform-dx/web-features/blob/main/features/grid.yml',
+    );
+  });
+
   it('optionally builds a caniuse link', async () => {
     // Single item renders a link
     const singleItem = {
