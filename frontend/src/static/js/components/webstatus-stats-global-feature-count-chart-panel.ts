@@ -14,13 +14,14 @@
  * limitations under the License.
  */
 
-import {Task} from '@lit/task';
+import {Task, initialState} from '@lit/task';
 import {TemplateResult, html, nothing} from 'lit';
 import {
   FetchFunctionConfig,
   WebstatusLineChartPanel,
 } from './webstatus-line-chart-panel.js';
 import {
+  type APIClient,
   BrowserReleaseFeatureMetric,
   BaselineStatusMetric,
   BrowsersParameter,
@@ -52,6 +53,7 @@ export class WebstatusStatsGlobalFeatureCountChartPanel extends WebstatusLineCha
   series: BrowsersParameter[] = ['chrome', 'firefox', 'safari'];
 
   private _createFetchFunctionConfigs(
+    apiClient: APIClient,
     startDate: Date,
     endDate: Date,
   ): FetchFunctionConfig<BrowserReleaseFeatureMetric>[] {
@@ -61,11 +63,7 @@ export class WebstatusStatsGlobalFeatureCountChartPanel extends WebstatusLineCha
       return {
         label,
         fetchFunction: () =>
-          this.apiClient.getFeatureCountsForBrowser(
-            browser,
-            startDate,
-            endDate,
-          ),
+          apiClient.getFeatureCountsForBrowser(browser, startDate, endDate),
         timestampExtractor: (dataPoint: BrowserReleaseFeatureMetric) =>
           new Date(dataPoint.timestamp),
         valueExtractor: (dataPoint: BrowserReleaseFeatureMetric) =>
@@ -76,27 +74,36 @@ export class WebstatusStatsGlobalFeatureCountChartPanel extends WebstatusLineCha
 
   createLoadingTask(): Task {
     return new Task(this, {
-      args: (): [Date, Date] => [
+      args: (): [APIClient | undefined, Date, Date] => [
+        this.apiClient,
         this.dataFetchStartDate,
         this.dataFetchEndDate,
       ],
-      task: async ([startDate, endDate]: [Date, Date]) => {
+      task: async ([apiClient, startDate, endDate]: [
+        APIClient | undefined,
+        Date,
+        Date,
+      ]) => {
+        if (
+          apiClient === undefined ||
+          startDate === undefined ||
+          endDate === undefined
+        )
+          return initialState;
         await this._populateDataForChart([
-          ...this._createFetchFunctionConfigs(startDate, endDate),
+          ...this._createFetchFunctionConfigs(apiClient, startDate, endDate),
           {
             // Additional fetch function config for the "Total" series
             label: 'Total number of Baseline features',
             fetchFunction: () =>
-              this.apiClient.listAggregatedBaselineStatusCounts(
-                startDate,
-                endDate,
-              ),
+              apiClient.listAggregatedBaselineStatusCounts(startDate, endDate),
             timestampExtractor: (dataPoint: BaselineStatusMetric) =>
               new Date(dataPoint.timestamp),
             valueExtractor: (dataPoint: BaselineStatusMetric) =>
               dataPoint.count ?? 0,
           },
         ]);
+        return undefined;
       },
     });
   }

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import {Task, TaskStatus} from '@lit/task';
+import {Task, TaskStatus, initialState} from '@lit/task';
 import {TemplateResult, html, nothing, css} from 'lit';
 import {type components} from 'webstatus.dev-backend';
 import {
@@ -22,6 +22,7 @@ import {
   WebstatusLineChartPanel,
 } from './webstatus-line-chart-panel.js';
 import {
+  type APIClient,
   BrowserReleaseFeatureMetric,
   BrowsersParameter,
   BROWSER_ID_TO_COLOR,
@@ -97,6 +98,7 @@ export class WebstatusStatsMissingOneImplChartPanel extends WebstatusLineChartPa
   }
 
   private _createFetchFunctionConfigs(
+    apiClient: APIClient,
     startDate: Date,
     endDate: Date,
   ): FetchFunctionConfig<BrowserReleaseFeatureMetric>[] {
@@ -107,7 +109,7 @@ export class WebstatusStatsMissingOneImplChartPanel extends WebstatusLineChartPa
         label,
         fetchFunction: () => {
           const otherBrowsers = this.getOtherBrowsersFromTargetBrowser(browser);
-          return this.apiClient.getMissingOneImplementationCountsForBrowser(
+          return apiClient.getMissingOneImplementationCountsForBrowser(
             browser,
             otherBrowsers,
             startDate,
@@ -124,16 +126,29 @@ export class WebstatusStatsMissingOneImplChartPanel extends WebstatusLineChartPa
 
   createLoadingTask(): Task {
     return new Task(this, {
-      args: (): [Date, Date] => [
+      args: (): [APIClient | undefined, Date, Date] => [
+        this.apiClient,
         this.dataFetchStartDate,
         this.dataFetchEndDate,
       ],
-      task: async ([startDate, endDate]: [Date, Date]) => {
+      task: async ([apiClient, startDate, endDate]: [
+        APIClient | undefined,
+        Date,
+        Date,
+      ]) => {
+        if (
+          apiClient === undefined ||
+          startDate === undefined ||
+          endDate === undefined
+        )
+          return initialState;
         const fetchFunctionConfigs = this._createFetchFunctionConfigs(
+          apiClient,
           startDate,
           endDate,
         );
         await this._populateDataForChart(fetchFunctionConfigs);
+        return undefined;
       },
     });
   }
@@ -167,7 +182,7 @@ export class WebstatusStatsMissingOneImplChartPanel extends WebstatusLineChartPa
   async getAllFeatureData(
     features: MissingOneImplFeaturesList,
   ): Promise<components['schemas']['Feature'][]> {
-    if (features.length === 0) {
+    if (features.length === 0 || this.apiClient === undefined) {
       return [];
     }
     const query = `id:${features.map(f => f.feature_id).join(' OR id:')}`;
@@ -192,20 +207,22 @@ export class WebstatusStatsMissingOneImplChartPanel extends WebstatusLineChartPa
     const targetBrowser = BROWSER_LABEL_TO_ID[label];
     const otherBrowsers = this.getOtherBrowsersFromTargetBrowser(targetBrowser);
     const task = new Task(this, {
-      task: async ([date, browser]) => {
-        const features =
-          await this.apiClient.getMissingOneImplementationFeatures(
-            browser,
-            otherBrowsers,
-            date,
-          );
+      task: async ([apiClient, date, browser]) => {
+        if (apiClient === undefined) {
+          return initialState;
+        }
+        const features = await apiClient.getMissingOneImplementationFeatures(
+          browser,
+          otherBrowsers,
+          date,
+        );
         this.missingFeaturesList = features;
         this.selectedDate = targetDate.toISOString().substring(0, 10);
         this.selectedBrowser = label;
         this.updateFeatureListHref(features);
         return await this.getAllFeatureData(features);
       },
-      args: () => [targetDate, targetBrowser],
+      args: () => [this.apiClient, targetDate, targetBrowser],
       onComplete: features => {
         this.taskTracker = {
           status: TaskStatus.COMPLETE,

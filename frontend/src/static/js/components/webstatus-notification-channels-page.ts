@@ -16,7 +16,7 @@
 import {consume} from '@lit/context';
 import {LitElement, css, html} from 'lit';
 import {customElement, state} from 'lit/decorators.js';
-import {Task} from '@lit/task';
+import {Task, initialState} from '@lit/task';
 
 import {
   UserContext,
@@ -49,9 +49,9 @@ export class WebstatusNotificationChannelsPage extends LitElement {
   @state()
   userContext: UserContext | null | undefined;
 
-  @consume({context: apiClientContext})
+  @consume({context: apiClientContext, subscribe: true})
   @state()
-  apiClient!: APIClient;
+  apiClient?: APIClient;
 
   @state()
   private emailChannels: NotificationChannelResponse[] = [];
@@ -64,19 +64,19 @@ export class WebstatusNotificationChannelsPage extends LitElement {
     [];
 
   private _channelsTask = new Task(this, {
-    task: async () => {
-      if (this.userContext === null) {
+    task: async ([userContext, apiClient]) => {
+      if (userContext === null) {
         navigateToUrl('/');
         void toast('You must be logged in to view this page.', 'danger');
         return;
       }
-      if (this.userContext === undefined) {
-        return;
+      if (userContext === undefined || apiClient === undefined) {
+        return initialState;
       }
 
-      const token = await this.userContext.user.getIdToken();
+      const token = await userContext.user.getIdToken();
       const [channels, subscriptions] = await Promise.all([
-        this.apiClient.listNotificationChannels(token).catch(e => {
+        apiClient.listNotificationChannels(token).catch(e => {
           const errorMessage = e instanceof Error ? e.message : 'unknown error';
           void toast(
             `Failed to load notification channels: ${errorMessage}`,
@@ -84,7 +84,7 @@ export class WebstatusNotificationChannelsPage extends LitElement {
           );
           return [];
         }),
-        this.apiClient.listSubscriptions(token).catch(e => {
+        apiClient.listSubscriptions(token).catch(e => {
           const errorMessage = e instanceof Error ? e.message : 'unknown error';
           void toast(`Failed to load subscriptions: ${errorMessage}`, 'danger');
           return [];
@@ -97,24 +97,33 @@ export class WebstatusNotificationChannelsPage extends LitElement {
       this.rssSubscriptions = subscriptions.filter(
         s => s.channel_type === CHANNEL_TYPE_RSS,
       );
+      return undefined;
     },
-    args: () => [this.userContext],
+    args: (): [UserContext | null | undefined, APIClient | undefined] => [
+      this.userContext,
+      this.apiClient,
+    ],
   });
+
+  private renderLoadingChannels() {
+    return html`
+      <webstatus-notification-email-channels .loading=${true}>
+      </webstatus-notification-email-channels>
+
+      <webstatus-notification-webhook-channels .loading=${true}>
+      </webstatus-notification-webhook-channels>
+
+      <webstatus-notification-rss-channels .loading=${true}>
+      </webstatus-notification-rss-channels>
+    `;
+  }
 
   render() {
     return html`
       <div class="container">
         ${this._channelsTask.render({
-          pending: () => html`
-            <webstatus-notification-email-channels .loading=${true}>
-            </webstatus-notification-email-channels>
-
-            <webstatus-notification-webhook-channels .loading=${true}>
-            </webstatus-notification-webhook-channels>
-
-            <webstatus-notification-rss-channels .loading=${true}>
-            </webstatus-notification-rss-channels>
-          `,
+          initial: () => this.renderLoadingChannels(),
+          pending: () => this.renderLoadingChannels(),
 
           complete: () => html`
             <webstatus-notification-email-channels

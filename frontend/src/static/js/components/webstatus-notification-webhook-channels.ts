@@ -35,9 +35,9 @@ type NotificationChannelResponse =
 
 @customElement('webstatus-notification-webhook-channels')
 export class WebstatusNotificationWebhookChannels extends LitElement {
-  @consume({context: apiClientContext})
+  @consume({context: apiClientContext, subscribe: true})
   @state()
-  apiClient!: APIClient;
+  apiClient?: APIClient;
 
   @consume({context: firebaseUserContext, subscribe: true})
   @state()
@@ -132,7 +132,7 @@ export class WebstatusNotificationWebhookChannels extends LitElement {
   }
 
   private async _handleSave(e: CustomEvent) {
-    if (!this.userContext) {
+    if (!this.userContext || !this.apiClient) {
       return;
     }
     const {mode, channelId, updates} = e.detail;
@@ -181,7 +181,7 @@ export class WebstatusNotificationWebhookChannels extends LitElement {
   }
 
   private async _confirmDelete() {
-    if (!this.userContext || !this._channelToDelete) return;
+    if (!this.userContext || !this.apiClient || !this._channelToDelete) return;
 
     this._isDeletingId = this._channelToDelete.id;
     try {

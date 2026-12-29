@@ -20,6 +20,7 @@ import '../webstatus-feature-page.js';
 import sinon from 'sinon';
 import {render} from 'lit';
 import {FeatureMovedError} from '../../api/errors.js';
+import {APIClient} from '../../api/client.js';
 
 describe('webstatus-feature-page', () => {
   let el: FeaturePage;
@@ -396,8 +397,16 @@ describe('webstatus-feature-page', () => {
 
   describe('redirects', () => {
     it('shows a redirect notice if the redirected_from URL parameter is present', async () => {
+      const apiClientStub = sinon.stub(new APIClient(''));
+      apiClientStub.getFeature.resolves({
+        feature_id: 'new-feature',
+        name: 'New Feature',
+      });
+      apiClientStub.getFeatureMetadata.resolves({});
+
       const redirectedEl = await fixture<FeaturePage>(
         html`<webstatus-feature-page
+          .apiClient=${apiClientStub}
           .location=${{
             params: {featureId: 'new-feature'},
             search: '?redirected_from=old-feature',
@@ -405,6 +414,8 @@ describe('webstatus-feature-page', () => {
           }}
         ></webstatus-feature-page>`,
       );
+      await redirectedEl.updateComplete;
+      await redirectedEl._loadingTask?.taskComplete;
       await redirectedEl.updateComplete;
 
       const alert = redirectedEl.shadowRoot?.querySelector('sl-alert');

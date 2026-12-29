@@ -712,4 +712,27 @@ describe('webstatus-manage-subscriptions-dialog', () => {
     );
     expect(saveButton!.disabled).to.be.true;
   });
+
+  it('re-runs the loading task when userContext arrives after the dialog opens', async () => {
+    const lateUserDialog = await fixture<ManageSubscriptionsDialog>(html`
+      <webstatus-manage-subscriptions-dialog
+        .apiClient=${apiClient}
+        .savedSearchId=${'test-search-id'}
+        .open=${true}
+      ></webstatus-manage-subscriptions-dialog>
+    `);
+    await lateUserDialog.updateComplete;
+
+    expect(lateUserDialog.shadowRoot?.querySelector('sl-spinner')).to.exist;
+
+    lateUserDialog.userContext = userContext;
+    await lateUserDialog.updateComplete;
+    await waitUntil(
+      () =>
+        lateUserDialog.shadowRoot?.textContent?.includes('Test Saved Search') ??
+        false,
+      'Expected dialog to finish loading after userContext arrived',
+    );
+    expect(lateUserDialog.shadowRoot?.querySelector('sl-spinner')).to.be.null;
+  });
 });

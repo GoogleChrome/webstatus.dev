@@ -53,7 +53,7 @@ import {UserSavedSearch} from '../utils/constants.js';
 export class OverviewPage extends LitElement {
   loadingTask: Task;
 
-  @consume({context: apiClientContext})
+  @consume({context: apiClientContext, subscribe: true})
   @state()
   apiClient?: APIClient;
 

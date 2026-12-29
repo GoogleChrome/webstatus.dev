@@ -20,7 +20,7 @@ import {customElement, property, state} from 'lit/decorators.js';
 import {SHARED_STYLES} from '../css/shared-css.js';
 import {GITHUB_REPO_ISSUE_LINK} from '../utils/constants.js';
 import {consume} from '@lit/context';
-import {Task} from '@lit/task';
+import {Task, initialState} from '@lit/task';
 import {apiClientContext} from '../contexts/api-client-context.js';
 import {
   isWPTMetricViewType,
@@ -34,41 +34,45 @@ type NewFeature = {name: string; url: string};
 
 @customElement('webstatus-feature-gone-split-page')
 export class WebstatusFeatureGoneSplitPage extends LitElement {
-  _newFeatures?: Task<[APIClient, string], NewFeature[]>;
+  _newFeatures?: Task<[APIClient | undefined, string], NewFeature[]>;
 
   @property({type: Object})
   location!: {search: string}; // Set by router.
 
-  @consume({context: apiClientContext})
+  @consume({context: apiClientContext, subscribe: true})
   @state()
-  apiClient!: APIClient;
+  apiClient?: APIClient;
 
   constructor() {
     super();
-    this._newFeatures = new Task<[APIClient, string], NewFeature[]>(this, {
-      args: () => {
-        const params = new URLSearchParams(this.location.search);
-        const newFeatures = params.get('new_features') || '';
-        return [this.apiClient, newFeatures];
+    this._newFeatures = new Task<[APIClient | undefined, string], NewFeature[]>(
+      this,
+      {
+        args: () => {
+          const params = new URLSearchParams(this.location.search);
+          const newFeatures = params.get('new_features') || '';
+          return [this.apiClient, newFeatures];
+        },
+        task: async ([apiClient, newFeatures]) => {
+          if (!newFeatures) return [];
+          if (!apiClient) return initialState;
+          const featureIds = newFeatures.split(',');
+          const viewInUrl = getWPTMetricView(this.location);
+          const wptMetricView: FeatureWPTMetricViewType = isWPTMetricViewType(
+            viewInUrl,
+          )
+            ? viewInUrl
+            : DEFAULT_TEST_VIEW;
+          const features = await Promise.all(
+            featureIds.map(id => apiClient.getFeature(id, wptMetricView)),
+          );
+          return features.map(f => ({
+            name: f.name,
+            url: formatFeaturePageUrl(f),
+          }));
+        },
       },
-      task: async ([apiClient, newFeatures]) => {
-        if (!newFeatures) return [];
-        const featureIds = newFeatures.split(',');
-        const viewInUrl = getWPTMetricView(this.location);
-        const wptMetricView: FeatureWPTMetricViewType = isWPTMetricViewType(
-          viewInUrl,
-        )
-          ? viewInUrl
-          : DEFAULT_TEST_VIEW;
-        const features = await Promise.all(
-          featureIds.map(id => apiClient.getFeature(id, wptMetricView)),
-        );
-        return features.map(f => ({
-          name: f.name,
-          url: formatFeaturePageUrl(f),
-        }));
-      },
-    });
+    );
   }
 
   static get styles(): CSSResultGroup {
