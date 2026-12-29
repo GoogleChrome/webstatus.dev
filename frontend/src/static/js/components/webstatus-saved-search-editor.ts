@@ -125,21 +125,42 @@ export class WebstatusSavedSearchEditor extends LitElement {
       buttonVariant: 'danger',
     },
   };
+  private _openGeneration = 0;
+  private _isOpening = false;
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._openGeneration++;
+    this._isOpening = false;
+  }
+
   isOpen(): boolean {
-    return this._dialog?.open ?? false;
+    return this._isOpening || (this._dialog?.open ?? false);
   }
   async open(
     operation: SavedSearchOperationType,
     savedSearch?: UserSavedSearch,
     overviewPageQueryInput?: string,
   ) {
+    const generation = ++this._openGeneration;
+    this._isOpening = true;
     this.savedSearch = savedSearch;
     this.operation = operation;
     this.existingOverviewPageQuery = overviewPageQueryInput;
+    await this.updateComplete;
+    if (generation !== this._openGeneration) {
+      return;
+    }
+    this._isOpening = false;
+    if (!this.isConnected) {
+      return;
+    }
     await this._dialog?.show();
   }
 
   async close() {
+    this._openGeneration++;
+    this._isOpening = false;
     this._currentTask = undefined;
     this.existingOverviewPageQuery = undefined;
     this.savedSearch = undefined;

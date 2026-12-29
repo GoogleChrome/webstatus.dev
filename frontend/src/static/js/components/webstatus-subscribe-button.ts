@@ -16,6 +16,7 @@
 
 import {LitElement, html, TemplateResult, PropertyValueMap} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
+import {keyed} from 'lit/directives/keyed.js';
 import {consume} from '@lit/context';
 import {
   UserContext,
@@ -51,6 +52,19 @@ export class SubscribeButton extends LitElement {
   @state()
   private _isSubscriptionDialogOpen = false;
 
+  protected override willUpdate(
+    changedProperties: PropertyValueMap<this>,
+  ): void {
+    super.willUpdate(changedProperties);
+    if (
+      changedProperties.has('savedSearchId') &&
+      changedProperties.get('savedSearchId') &&
+      this._isSubscriptionDialogOpen
+    ) {
+      this._isSubscriptionDialogOpen = false;
+    }
+  }
+
   protected updated(changedProperties: PropertyValueMap<this>): void {
     super.updated(changedProperties);
     if (
@@ -78,17 +92,22 @@ export class SubscribeButton extends LitElement {
         ${this.searchTitle ? `Subscribe to ${this.searchTitle}` : 'Subscribe'}
       </sl-button>
 
-      <webstatus-manage-subscriptions-dialog
-        .open=${this._isSubscriptionDialogOpen}
-        .savedSearchId=${this.savedSearchId}
-        @subscription-dialog-close=${() =>
-          (this._isSubscriptionDialogOpen = false)}
-        @subscription-save-success=${this._handleSubscriptionSaveSuccess}
-        @subscription-save-error=${this._handleSubscriptionSaveError}
-        @subscription-delete-success=${this._handleSubscriptionDeleteSuccess}
-        @subscription-delete-error=${this._handleSubscriptionDeleteError}
-      >
-      </webstatus-manage-subscriptions-dialog>
+      ${keyed(
+        this.savedSearchId,
+        html`
+          <webstatus-manage-subscriptions-dialog
+            .open=${this._isSubscriptionDialogOpen}
+            .savedSearchId=${this.savedSearchId}
+            @subscription-dialog-close=${() =>
+              (this._isSubscriptionDialogOpen = false)}
+            @subscription-save-success=${this._handleSubscriptionSaveSuccess}
+            @subscription-save-error=${this._handleSubscriptionSaveError}
+            @subscription-delete-success=${this._handleSubscriptionDeleteSuccess}
+            @subscription-delete-error=${this._handleSubscriptionDeleteError}
+          >
+          </webstatus-manage-subscriptions-dialog>
+        `,
+      )}
     `;
   }
 

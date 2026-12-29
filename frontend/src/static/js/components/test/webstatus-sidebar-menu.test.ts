@@ -529,4 +529,96 @@ describe('webstatus-sidebar-menu', () => {
       'bookmark',
     );
   });
+
+  it('opens the saved-search editor in place without pushing history when editing the active search', async () => {
+    const ownedSearch: UserSavedSearch = {
+      ...testUserSavedSearches[0],
+      permissions: {role: 'saved_search_owner'},
+    };
+    const otherOwnedSearch: UserSavedSearch = {
+      ...testUserSavedSearches[1],
+      permissions: {role: 'saved_search_owner'},
+    };
+    const mockLocation: AppLocation = {
+      href: `http://localhost/?q=saved:${ownedSearch.id}`,
+      search: `?q=saved:${ownedSearch.id}`,
+      pathname: '/',
+    };
+    (el.getLocation as sinon.SinonStub).returns(mockLocation);
+    parent.appBookmarkInfo = {
+      ...parent.appBookmarkInfo,
+      currentLocation: mockLocation,
+      userSavedSearchesTask: {
+        status: TaskStatus.COMPLETE,
+        data: [ownedSearch, otherOwnedSearch],
+        error: undefined,
+      },
+    };
+    el.updateActiveStatus();
+    await parent.updateComplete;
+    await el.updateComplete;
+
+    const receivedDetails: unknown[] = [];
+    function onOpenEditor(event: Event): void {
+      if (event instanceof CustomEvent) {
+        receivedDetails.push(event.detail);
+      }
+    }
+    document.addEventListener('open-saved-search-editor', onOpenEditor);
+
+    try {
+      const activeEditButton = el.shadowRoot?.querySelector<HTMLElement>(
+        'sl-tree-item[id="userbookmark0"] .saved-search-edit-link',
+      );
+      const inactiveEditButton = el.shadowRoot?.querySelector<HTMLElement>(
+        'sl-tree-item[id="userbookmark1"] .saved-search-edit-link',
+      );
+      expect(activeEditButton).to.exist;
+      expect(inactiveEditButton).to.exist;
+
+      // Plain left click on the active saved search prevents link navigation
+      // and dispatches open-saved-search-editor in place.
+      const plainClick = new MouseEvent('click', {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        button: 0,
+      });
+      activeEditButton!.dispatchEvent(plainClick);
+      expect(plainClick.defaultPrevented).to.be.true;
+      expect(receivedDetails).to.deep.equal([
+        {
+          type: 'edit',
+          savedSearch: ownedSearch,
+          overviewPageQueryInput: ownedSearch.query,
+        },
+      ]);
+
+      // Modifier clicks on the active saved search keep default new-tab link behavior.
+      receivedDetails.length = 0;
+      const ctrlClick = new MouseEvent('click', {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        button: 0,
+        ctrlKey: true,
+      });
+      activeEditButton!.dispatchEvent(ctrlClick);
+      expect(ctrlClick.defaultPrevented).to.be.false;
+      expect(receivedDetails).to.deep.equal([]);
+
+      // Plain click on an inactive saved search lets the router navigate to it.
+      const inactiveClick = new MouseEvent('click', {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        button: 0,
+      });
+      inactiveEditButton!.dispatchEvent(inactiveClick);
+      expect(inactiveClick.defaultPrevented).to.be.false;
+      expect(receivedDetails).to.deep.equal([]);
+    } finally {
+      document.removeEventListener('open-saved-search-editor', onOpenEditor);
+    }
+  });
 });
