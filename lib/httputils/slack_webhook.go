@@ -32,10 +32,12 @@ var (
 func ValidateSlackWebhookURL(webhookURL string) error {
 	u, err := url.Parse(webhookURL)
 	if err != nil {
-		return err
+		return ErrInvalidSlackWebhookURL
 	}
 
 	if u.Scheme != "https" ||
+		u.User != nil ||
+		u.Opaque != "" ||
 		u.Host != "hooks.slack.com" ||
 		!strings.HasPrefix(u.Path, "/services/") {
 		return ErrInvalidSlackWebhookURL

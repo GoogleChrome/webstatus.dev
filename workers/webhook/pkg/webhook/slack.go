@@ -110,13 +110,13 @@ func (s *slackSender) Send(ctx context.Context) error {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.job.WebhookURL, bytes.NewBuffer(payloadBytes))
 	if err != nil {
-		return fmt.Errorf("%w: failed to create request: %w", ErrPermanentWebhook, err)
+		return fmt.Errorf("%w: failed to create request: %w", ErrPermanentWebhook, sanitizeURLError(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return errors.Join(ErrTransientWebhook, fmt.Errorf("network error: %w", err))
+		return errors.Join(ErrTransientWebhook, fmt.Errorf("network error: %w", sanitizeURLError(err)))
 	}
 	defer resp.Body.Close()
 
@@ -133,6 +133,18 @@ func (s *slackSender) Send(ctx context.Context) error {
 	}
 
 	return errors.Join(ErrPermanentWebhook, webhookErr)
+}
+
+func sanitizeURLError(err error) error {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		if urlErr.Err != nil {
+			return urlErr.Err
+		}
+
+		return errors.New("http request error")
+	}
+
+	return err
 }
 
 type slackPayloadBuilder struct {
