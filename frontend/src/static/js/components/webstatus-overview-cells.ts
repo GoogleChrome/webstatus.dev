@@ -239,14 +239,10 @@ function getFeatureBadges(featureId: string): TemplateResult[] {
 }
 
 function renderVendorPositions(
-  vendorPositions?: components['schemas']['Feature']['vendor_positions'],
+  feature: components['schemas']['Feature'],
 ): TemplateResult {
-  if (!vendorPositions) {
-    return html`${nothing}`;
-  }
-
-  const positions = VendorPositions.create(vendorPositions);
-  if (!positions || positions.length === 0) {
+  const positions = VendorPositions.forFeature(feature);
+  if (positions.length === 0) {
     return html`${nothing}`;
   }
 
@@ -267,8 +263,7 @@ const renderFeatureName: CellRenderer = (feature, routerLocation, _options) => {
   const featureUrl = formatFeaturePageUrl(feature, routerLocation);
   return html`<div class="feature-name-cell">
     <a class="feature-page-link" href=${featureUrl}>${feature.name}</a
-    >${getFeatureBadges(feature.feature_id)}
-    ${renderVendorPositions(feature.vendor_positions)}
+    >${getFeatureBadges(feature.feature_id)} ${renderVendorPositions(feature)}
   </div>`;
 };
 

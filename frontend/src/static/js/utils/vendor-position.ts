@@ -15,6 +15,7 @@
  */
 
 import {type Vendor, type Position} from 'web-features-mappings';
+import {type components} from 'webstatus.dev-backend';
 
 // The VendorPosition class provides a type-safe way to handle vendor position data from the API.
 // The `vendor_positions` field in the OpenAPI spec is intentionally loosely defined to accommodate
@@ -106,6 +107,39 @@ export class VendorPosition {
 }
 
 export class VendorPositions {
+  static forFeature(
+    feature?: components['schemas']['Feature'],
+  ): VendorPosition[] {
+    const status = feature?.baseline?.status;
+    if (
+      status === 'newly' ||
+      status === 'widely' ||
+      !Array.isArray(feature?.vendor_positions)
+    ) {
+      return [];
+    }
+
+    // Check vendor IDs before converting them into display names.
+    const browsers = feature.browser_implementations;
+    const positions = feature.vendor_positions.filter(position => {
+      switch (position?.vendor) {
+        case 'apple':
+          return (
+            browsers?.safari?.status !== 'available' &&
+            browsers?.safari_ios?.status !== 'available'
+          );
+        case 'mozilla':
+          return (
+            browsers?.firefox?.status !== 'available' &&
+            browsers?.firefox_android?.status !== 'available'
+          );
+        default:
+          return true;
+      }
+    });
+    return VendorPositions.create(positions) ?? [];
+  }
+
   static create(data: {} | null | undefined): VendorPosition[] | null {
     if (Array.isArray(data)) {
       return data

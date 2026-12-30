@@ -749,14 +749,8 @@ export class FeaturePage extends BaseChartsPage {
   }
 
   renderVendorPositions(): TemplateResult {
-    if (!this.feature?.vendor_positions) {
-      return html`${nothing}`;
-    }
-
-    const vendorPositions = VendorPositions.create(
-      this.feature.vendor_positions,
-    );
-    if (!vendorPositions || vendorPositions.length === 0) {
+    const vendorPositions = VendorPositions.forFeature(this.feature);
+    if (vendorPositions.length === 0) {
       return html`${nothing}`;
     }
 
