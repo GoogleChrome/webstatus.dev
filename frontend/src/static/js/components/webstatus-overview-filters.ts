@@ -281,6 +281,9 @@ export class WebstatusOverviewFilters extends LitElement {
       }
     });
 
+    // Append the ID so the selected columns keep their positions.
+    columns.push('Feature ID');
+
     // Convert array of feature rows into array of arrays of strings,
     // in the same order as columns.
     const rows = allFeatures.map(feature => {
@@ -313,8 +316,7 @@ export class WebstatusOverviewFilters extends LitElement {
       ) => {
         const {browser, channel} = getBrowserAndChannel(browserColumnKey);
         const wptScore = wptData?.[channel]?.[browser]?.score;
-        const wptScoreString = wptScore ? String(wptScore) : '';
-        row.push(wptScoreString);
+        row.push(wptScore?.toString() ?? '');
       };
 
       // Iterate over the current columns to get the values for each column.
@@ -336,10 +338,16 @@ export class WebstatusOverviewFilters extends LitElement {
           case ColumnKey.StableEdge:
           case ColumnKey.StableFirefox:
           case ColumnKey.StableSafari:
+          case ColumnKey.StableChromeAndroid:
+          case ColumnKey.StableFirefoxAndroid:
+          case ColumnKey.StableSafariIos:
           case ColumnKey.ExpChrome:
           case ColumnKey.ExpEdge:
           case ColumnKey.ExpFirefox:
           case ColumnKey.ExpSafari:
+          case ColumnKey.ExpChromeAndroid:
+          case ColumnKey.ExpFirefoxAndroid:
+          case ColumnKey.ExpSafariIos:
             pushBrowserChannelValue(key);
             break;
           case ColumnKey.AvailabilityChrome:
@@ -353,6 +361,7 @@ export class WebstatusOverviewFilters extends LitElement {
             break;
         }
       }
+      row.push(feature.feature_id);
       return row;
     });
 
