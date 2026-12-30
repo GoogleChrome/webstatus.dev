@@ -844,6 +844,28 @@ describe('renderFeatureName', () => {
     expect(tags.length).to.equal(0);
   });
 
+  it('hides positions for vendors with support in the overview', () => {
+    feature.baseline = {status: 'limited'};
+    feature.browser_implementations = {
+      safari: {status: 'available'},
+      firefox_android: {status: 'available'},
+    };
+    feature.vendor_positions = [
+      {vendor: 'apple', position: 'positive', url: 'https://example.com'},
+      {vendor: 'mozilla', position: 'negative', url: 'https://example.org'},
+    ];
+    const result = CELL_DEFS[ColumnKey.Name].cellRenderer(
+      feature,
+      {search: ''},
+      {},
+    );
+    render(result, container);
+    expect(
+      container.querySelector('a.feature-page-link')?.textContent?.trim(),
+    ).to.equal('name');
+    expect(container.querySelectorAll('sl-tag').length).to.equal(0);
+  });
+
   it('renders feature name with vendor positions', async () => {
     feature.vendor_positions = [
       {

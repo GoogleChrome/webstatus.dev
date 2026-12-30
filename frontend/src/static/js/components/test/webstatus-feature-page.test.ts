@@ -490,6 +490,46 @@ describe('webstatus-feature-page', () => {
       expect(host.textContent?.trim()).to.equal('');
     });
 
+    it('omits the section for newly and widely available features', () => {
+      for (const status of ['newly', 'widely'] as const) {
+        element.feature = {
+          feature_id: 'id',
+          name: 'name',
+          baseline: {status},
+          vendor_positions: [
+            {vendor: 'apple', position: 'positive', url: 'https://example.com'},
+          ],
+        };
+        render(element.renderVendorPositions(), hostElement);
+        expect(
+          hostElement.querySelectorAll('#vendor-positions').length,
+        ).to.equal(0);
+      }
+    });
+
+    it('keeps only the position of a vendor without support', () => {
+      element.feature = {
+        feature_id: 'id',
+        name: 'name',
+        baseline: {status: 'limited'},
+        browser_implementations: {
+          firefox: {status: 'available'},
+          safari: {status: 'unavailable'},
+        },
+        vendor_positions: [
+          {vendor: 'mozilla', position: 'positive', url: 'https://example.com'},
+          {vendor: 'apple', position: 'negative', url: 'https://example.org'},
+        ],
+      };
+      render(element.renderVendorPositions(), hostElement);
+      const links = hostElement.querySelectorAll<HTMLAnchorElement>(
+        '#vendor-positions a',
+      );
+      expect(links.length).to.equal(1);
+      expect(links[0].textContent?.trim()).to.equal('Apple: Negative');
+      expect(links[0].href).to.equal('https://example.org/');
+    });
+
     it('renders the vendor positions', async () => {
       element.feature = {
         feature_id: 'id',
