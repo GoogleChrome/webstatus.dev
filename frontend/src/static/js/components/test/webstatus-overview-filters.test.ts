@@ -31,6 +31,46 @@ import {WebstatusOverviewFilters} from '../webstatus-overview-filters.js';
 import {APIClient} from '../../api/client.js';
 
 describe('downloadCSV', () => {
+  it('appends the feature ID after the selected columns for every row', async () => {
+    const location = {
+      search: '?columns=name,stable_chrome_android,experimental_safari_ios',
+    };
+    const filter = await fixture<WebstatusOverviewFilters>(
+      html`<webstatus-overview-filters
+        .location=${location}
+      ></webstatus-overview-filters>`,
+    );
+    filter.allFeaturesFetcher = async () => [
+      {
+        feature_id: 'css-grid',
+        name: 'Grid',
+        wpt: {
+          stable: {chrome_android: {score: 0.8}},
+          experimental: {safari_ios: {score: 0}},
+        },
+      },
+      {feature_id: 'subgrid', name: 'Subgrid'},
+    ];
+
+    const download = sinon.stub(CSVUtils, 'downloadCSV').resolves();
+    try {
+      await filter.exportToCSV();
+      const [columns, rows] = download.firstCall.args;
+      expect(columns).to.deep.equal([
+        'Feature name',
+        'Chrome Android WPT Stable Score',
+        'Safari iOS WPT Experimental Score',
+        'Feature ID',
+      ]);
+      expect(rows).to.deep.equal([
+        ['Grid', '0.8', '0', 'css-grid'],
+        ['Subgrid', '', '', 'subgrid'],
+      ]);
+    } finally {
+      download.restore();
+    }
+  });
+
   it('should display an error toast when the CSVUtils.downloadCSV function throws an error', async () => {
     const apiClient = new APIClient(''); // TODO Can probably stub allFeaturesFetecher instead.
     const getAllFeaturesStub = sinon.stub(apiClient, 'getAllFeatures');
