@@ -43,15 +43,23 @@ func (m *MockIssuesClient) Create(
 	return m.CreateFunc(ctx, owner, repo, issue)
 }
 
-func mockHTTPResponse(statusCode int) *github.Response {
+func mockHTTPResponseWithHeaders(statusCode int, headers http.Header) *github.Response {
+	if headers == nil {
+		headers = http.Header{}
+	}
+
 	// nolint:exhaustruct // Test helper
 	return &github.Response{
 		Response: &http.Response{
 			StatusCode: statusCode,
-			Header:     http.Header{},
+			Header:     headers,
 			Body:       http.NoBody,
 		},
 	}
+}
+
+func mockHTTPResponse(statusCode int) *github.Response {
+	return mockHTTPResponseWithHeaders(statusCode, nil)
 }
 
 func TestCreateIssue(t *testing.T) {
@@ -162,6 +170,50 @@ func TestCreateIssue(t *testing.T) {
 			expectErr: true,
 			errIs:     ErrSecondaryRateLimit,
 		},
+		{
+			name: "Rate Limit 403 via Retry-After Header",
+			req: &github.IssueRequest{
+				Title:       new("Retry After Issue"),
+				Body:        nil,
+				Labels:      nil,
+				Assignee:    nil,
+				State:       nil,
+				StateReason: nil,
+				Milestone:   nil,
+				Assignees:   nil,
+				Type:        nil,
+			},
+			mockFunc: func(_ context.Context, _, _ string, _ *github.IssueRequest) (*github.Issue, *github.Response, error) {
+				resp := mockHTTPResponseWithHeaders(http.StatusForbidden, http.Header{"Retry-After": []string{"60"}})
+
+				return nil, resp, errors.New("forbidden")
+			},
+			expectErr: true,
+			errIs:     ErrSecondaryRateLimit,
+		},
+		{
+			name: "Rate Limit 403 via X-RateLimit-Remaining Zero",
+			req: &github.IssueRequest{
+				Title:       new("Zero Remaining Issue"),
+				Body:        nil,
+				Labels:      nil,
+				Assignee:    nil,
+				State:       nil,
+				StateReason: nil,
+				Milestone:   nil,
+				Assignees:   nil,
+				Type:        nil,
+			},
+			mockFunc: func(_ context.Context, _, _ string, _ *github.IssueRequest) (*github.Issue, *github.Response, error) {
+				resp := mockHTTPResponseWithHeaders(
+					http.StatusForbidden, http.Header{"X-Ratelimit-Remaining": []string{"0"}},
+				)
+
+				return nil, resp, errors.New("forbidden")
+			},
+			expectErr: true,
+			errIs:     ErrSecondaryRateLimit,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -186,6 +238,77 @@ func TestCreateIssue(t *testing.T) {
 			}
 			if !tc.expectErr && issue.GetNumber() != 42 {
 				t.Errorf("expected issue #42, got #%d", issue.GetNumber())
+			}
+		})
+	}
+}
+
+func TestCreateIssuePermanentForbiddenNotClassifiedAsRateLimit(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name       string
+		statusCode int
+		message    string
+	}{
+		{
+			name:       "403 resource not accessible by integration",
+			statusCode: http.StatusForbidden,
+			message:    "Resource not accessible by integration",
+		},
+		{
+			name:       "403 archived repository",
+			statusCode: http.StatusForbidden,
+			message:    "Repository was archived so is read-only.",
+		},
+		{
+			name:       "410 issues disabled",
+			statusCode: http.StatusGone,
+			message:    "Issues are disabled for this repo",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			resp := mockHTTPResponseWithHeaders(
+				tc.statusCode, http.Header{"X-Ratelimit-Remaining": []string{"4999"}},
+			)
+			//nolint:exhaustruct // Test error response.
+			ghErr := &github.ErrorResponse{
+				Response: resp.Response,
+				Message:  tc.message,
+			}
+			client := &Client{
+				repoClient: nil,
+				gitClient:  nil,
+				issuesClient: &MockIssuesClient{
+					CreateFunc: func(
+						_ context.Context, _, _ string, _ *github.IssueRequest,
+					) (*github.Issue, *github.Response, error) {
+						return nil, resp, ghErr
+					},
+				},
+				appsClient: nil,
+				httpClient: nil,
+			}
+
+			//nolint:exhaustruct // Minimal test request.
+			_, err := client.CreateIssue(context.Background(), "owner", "repo", &github.IssueRequest{
+				Title: new("Test"),
+			})
+			if err == nil {
+				t.Fatal("expected error, got nil")
+			}
+			if errors.Is(err, ErrSecondaryRateLimit) {
+				t.Errorf("permanent error must not wrap ErrSecondaryRateLimit: %v", err)
+			}
+			if IsRateLimitError(err) {
+				t.Errorf("IsRateLimitError(%v) = true, want false", err)
+			}
+			if !IsPermanentClientError(err) {
+				t.Errorf("IsPermanentClientError(%v) = false, want true", err)
 			}
 		})
 	}

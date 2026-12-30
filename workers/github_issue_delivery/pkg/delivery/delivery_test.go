@@ -18,6 +18,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -589,5 +591,142 @@ func TestDelivererCustomFrontendBaseURL(t *testing.T) {
 	expectedURL := "https://staging.webstatus.dev/features/popover"
 	if !strings.Contains(creator.createdBody, expectedURL) {
 		t.Errorf("expected body to contain custom base URL %s, got body: %s", expectedURL, creator.createdBody)
+	}
+}
+
+func TestDelivererRealGitHubClientErrorClassification(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name          string
+		statusCode    int
+		headers       map[string]string
+		body          string
+		wantTransient bool
+		wantReleased  bool
+	}{
+		{
+			name:          "permanent 403 integration permission denied is not retried",
+			statusCode:    http.StatusForbidden,
+			headers:       map[string]string{"X-RateLimit-Remaining": "4999"},
+			body:          `{"message":"Resource not accessible by integration"}`,
+			wantTransient: false,
+			wantReleased:  false,
+		},
+		{
+			name:          "permanent 403 archived repository is not retried",
+			statusCode:    http.StatusForbidden,
+			headers:       map[string]string{"X-RateLimit-Remaining": "4999"},
+			body:          `{"message":"Repository was archived so is read-only."}`,
+			wantTransient: false,
+			wantReleased:  false,
+		},
+		{
+			name:          "permanent 410 issues disabled is not retried",
+			statusCode:    http.StatusGone,
+			headers:       map[string]string{"X-RateLimit-Remaining": "4999"},
+			body:          `{"message":"Issues are disabled for this repo"}`,
+			wantTransient: false,
+			wantReleased:  false,
+		},
+		{
+			name:          "403 secondary rate limit with Retry-After is retried",
+			statusCode:    http.StatusForbidden,
+			headers:       map[string]string{"Retry-After": "60"},
+			body:          `{"message":"You have exceeded a secondary rate limit"}`,
+			wantTransient: true,
+			wantReleased:  true,
+		},
+		{
+			name:       "403 primary rate limit with zero remaining is retried",
+			statusCode: http.StatusForbidden,
+			headers: map[string]string{
+				"X-RateLimit-Remaining": "0",
+				"X-RateLimit-Reset":     "1900000000",
+			},
+			body:          `{"message":"API rate limit exceeded"}`,
+			wantTransient: true,
+			wantReleased:  true,
+		},
+		{
+			name:          "429 too many requests is retried",
+			statusCode:    http.StatusTooManyRequests,
+			headers:       map[string]string{"Retry-After": "30"},
+			body:          `{"message":"Too Many Requests"}`,
+			wantTransient: true,
+			wantReleased:  true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				for k, v := range tc.headers {
+					w.Header().Set(k, v)
+				}
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			baseURL, err := url.Parse(srv.URL + "/")
+			if err != nil {
+				t.Fatalf("failed to parse test server URL: %v", err)
+			}
+
+			//nolint:exhaustruct // Only lockAcquired needed.
+			storer := &mockDeliveryStorer{lockAcquired: true}
+			deliverer := NewDeliverer(
+				nil,
+				func(token string) GitHubIssueCreator {
+					return gh.NewClientWithHTTPClient(srv.Client(), token, gh.WithBaseURL(baseURL))
+				},
+				storer,
+				"worker-1",
+				"https://webstatus.dev",
+			)
+
+			procErr := deliverer.ProcessJob(context.Background(), sampleJob())
+			if procErr == nil {
+				t.Fatal("expected ProcessJob error, got nil")
+			}
+			if gotTransient := errors.Is(procErr, event.ErrTransientFailure); gotTransient != tc.wantTransient {
+				t.Errorf("errors.Is(ErrTransientFailure) = %v, want %v (err: %v)",
+					gotTransient, tc.wantTransient, procErr)
+			}
+			if storer.lockReleased != tc.wantReleased {
+				t.Errorf("lockReleased = %v, want %v", storer.lockReleased, tc.wantReleased)
+			}
+		})
+	}
+}
+
+func TestDelivererTokenProviderPermanentClientErrorNotRetried(t *testing.T) {
+	t.Parallel()
+
+	tp := &mockTokenProvider{
+		token: "",
+		err:   gh.NewHTTPErrorResponseForTest(http.StatusNotFound, "Installation not found"),
+	}
+	//nolint:exhaustruct // Zero-valued test helper.
+	creator := &mockIssueCreator{}
+	//nolint:exhaustruct // Only lockAcquired needed.
+	storer := &mockDeliveryStorer{lockAcquired: true}
+
+	deliverer := NewDeliverer(
+		tp, func(_ string) GitHubIssueCreator { return creator },
+		storer, "worker-1", "https://webstatus.dev")
+	err := deliverer.ProcessJob(context.Background(), sampleJob())
+	if err == nil {
+		t.Fatal("expected error on permanent 404 token error, got nil")
+	}
+	if errors.Is(err, event.ErrTransientFailure) {
+		t.Errorf("expected non-transient error for 404 installation token error, got %v", err)
+	}
+	if storer.lockReleased {
+		t.Error("lock should not be released on permanent token client error")
 	}
 }
