@@ -58,12 +58,13 @@ export function formatDeveloperUpvotesMessages(
 ): NumberMessages {
   const shorthandNumber = formatNumberShorthand(upvotes);
   const rawNumber = formatRawNumber(upvotes);
+  const upvoteNoun = upvotes === 1 ? 'upvote' : 'upvotes';
 
   return {
     shorthandNumber,
     rawNumber,
-    message: `${rawNumber} developer upvotes. Need this feature across browsers? Click this and upvote it on GitHub.`,
-    shortMessage: `${rawNumber} developer upvotes`,
+    message: `${rawNumber} developer ${upvoteNoun}. Need this feature across browsers? Click this and upvote it on GitHub.`,
+    shortMessage: `${rawNumber} developer ${upvoteNoun}`,
   };
 }
 
