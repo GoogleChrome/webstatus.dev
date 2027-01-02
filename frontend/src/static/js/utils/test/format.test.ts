@@ -45,4 +45,23 @@ describe('format', () => {
     );
     expect(result.shortMessage).to.equal('12,345 developer upvotes');
   });
+
+  it('formatDeveloperUpvotesMessages uses singular for 1 upvote', () => {
+    const result = formatDeveloperUpvotesMessages(1);
+    expect(result.shorthandNumber).to.equal('1');
+    expect(result.rawNumber).to.equal('1');
+    expect(result.message).to.equal(
+      '1 developer upvote. Need this feature across browsers? Click this and upvote it on GitHub.',
+    );
+    expect(result.shortMessage).to.equal('1 developer upvote');
+  });
+
+  it('formatDeveloperUpvotesMessages uses plural for 0 and 2 upvotes', () => {
+    expect(formatDeveloperUpvotesMessages(0).shortMessage).to.equal(
+      '0 developer upvotes',
+    );
+    expect(formatDeveloperUpvotesMessages(2).shortMessage).to.equal(
+      '2 developer upvotes',
+    );
+  });
 });
